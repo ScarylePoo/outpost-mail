@@ -219,6 +219,15 @@ service stats {{
             '<p>And <a href="https://example.com/offer?id=6"><b>a link</b></a>.</p>',
             html=True,
         ))
+        # Laid out far wider than any reading pane, the way newsletters are.
+        other.append("INBOX", "(\\Seen)", None, message(
+            0, "Selftest message 0",
+            '<table width="1800" style="min-width:1800px"><tr><td width="900">Left column of a wide message</td>'
+            '<td width="900"><div style="width:880px">Right column</div></td></tr></table>'
+            '<table><tr><td><img width="2400" height="40" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="></td>'
+            '<td><a href="https://example.com/wide"><b>edge</b></a></td></tr></table>',
+            html=True,
+        ))
         other.append("INBOX", "(\\Seen)", None, message(
             7, "Selftest message 7",
             "See https://example.com/page?x=1, or www.example.org (the old site).\r\nWrite to help@example.com.",

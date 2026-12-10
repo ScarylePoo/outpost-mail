@@ -210,6 +210,16 @@ async function probe(details: string): Promise<string> {
     const picture = frame()?.querySelector("img") as HTMLImageElement | null | undefined;
     lines.push(`after "Always load pictures": ${picture?.naturalWidth ? "picture loaded" : "PICTURE NOT LOADED"}`);
     lines.push(`the same link once the pictures are in: ${await clickLink()} (links in it: ${frame()?.querySelectorAll("a[href]").length}, frame ${(document.querySelector(".message-frame") as HTMLElement | null)?.style.height} tall)`);
+    // A message laid out wider than the pane is made to fit it.
+    await open("Selftest message 0");
+    await sleep(600);
+    {
+      const holder = document.querySelector(".message-frame") as HTMLElement | null;
+      const edge = Math.max(0, ...[...(frame()?.querySelectorAll("td, div, img, b") ?? [])].map((e) => e.getBoundingClientRect().right));
+      const pane = holder?.clientWidth ?? 0;
+      lines.push(`a message 2400 wide in a pane ${pane} wide reaches ${Math.round(edge)}: ${edge > 0 && edge <= pane + 1 ? "fits" : "DOES NOT FIT"} (${frame()?.body.style.transform || "not shrunk"})`);
+      lines.push(`a link at its far right goes to: ${await clickLink()}`);
+    }
     await open("Selftest message 7");
     lines.push(`addresses made into links in plain text: ${text(".message .text-link, .turn .text-link").join(" | ") || "NONE"}`);
     (document.querySelectorAll(".message .text-link, .turn .text-link")[1] as HTMLElement | undefined)?.click();

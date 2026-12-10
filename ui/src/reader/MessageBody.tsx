@@ -24,15 +24,26 @@ const framePolicy = (pictures: boolean) =>
 // (dark text with no background is the commonest case) and recolouring it
 // reliably is not possible. The reading font and size are the default for
 // text the message does not style itself.
+//
+// Mail is laid out for a fixed width, usually 600 pixels of nested tables,
+// and its own rules for narrow screens were in the style sheet that
+// render.rs threw away. So the fitting is done here: nothing may insist on
+// being wider than the pane, and what still does not fit is shrunk as a
+// whole (watchFrame).
 const frameStyle = (dark: boolean) => `
   html { color-scheme: light; background: #fff; }
   body {
     margin: 0; padding: ${dark ? "12px 14px" : "0 0 8px"};
     font: ${appearance().readingSize}px/1.6 ${readingFamily()};
     color: #1c1f23; background: #fff;
-    overflow-wrap: anywhere;
+    /* Not "anywhere": that lets a squeezed table column go one letter wide. */
+    overflow-wrap: break-word;
   }
-  img, table { max-width: 100%; }
+  html { overflow: hidden; }
+  body { box-sizing: border-box; transform-origin: 0 0; }
+  table, tbody, tr, td, th, div, p, center, img, pre, blockquote, h1, h2, h3, ul, ol {
+    max-width: 100% !important; min-width: 0 !important;
+  }
   img { height: auto; }
   a { color: #1f5fbf; }
   pre { white-space: pre-wrap; }
@@ -159,7 +170,22 @@ export function MessageBody(props: {
     const doc = frame.contentDocument;
     if (!doc) return;
     const fit = () => {
-      frame.style.height = `${doc.documentElement.scrollHeight}px`;
+      // Whatever is still wider than the pane (a picture in a table cell
+      // will not give way, nor will one long word) is shown smaller, the
+      // whole message together, the way a phone shows a wide page.
+      const root = doc.documentElement;
+      const body = doc.body;
+      body.style.width = "";
+      body.style.transform = "";
+      const room = root.clientWidth;
+      const wide = Math.max(root.scrollWidth, body.scrollWidth);
+      if (room > 0 && wide > room + 1) {
+        body.style.width = `${wide}px`;
+        body.style.transform = `scale(${room / wide})`;
+      }
+      // Measured from the content, not the page: a page is never shorter
+      // than its window, so the frame would never get shorter again.
+      frame.style.height = `${Math.ceil(body.getBoundingClientRect().bottom)}px`;
       const found: ReturnType<typeof spots> = [];
       for (const link of doc.querySelectorAll("a[href]")) {
         const href = link.getAttribute("href") ?? "";

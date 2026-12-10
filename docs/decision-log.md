@@ -73,6 +73,37 @@ mail. Two were real faults that no test had covered.
 - **The calendar's and contacts' header buttons** now use the mail
   toolbar's button style.
 
+### Formatted messages are fitted to the reading pane (asked for by the owner, 9 December 2026)
+
+Formatted mail is laid out for a fixed width, usually about 600 pixels of
+nested tables. Its own rules for narrow screens live in a style sheet, and
+`render.rs` removes style sheets entirely (they are a way to load things
+from the network). So a message wider than the pane was simply cut off or
+scrolled sideways.
+
+Built, in `ui/src/reader/MessageBody.tsx`:
+
+- Nothing in a message may insist on a width: tables, cells, blocks and
+  pictures are capped at the pane's width and lose any minimum width, over
+  whatever the message says.
+- What is still too wide (a picture inside a table cell does not give way,
+  nor does a fixed-width block inside one) is shown smaller, the whole
+  message together, so that it exactly fits. The links laid over the
+  message follow, and the frame's height is taken from the content so that
+  it also gets shorter again.
+- Words are kept whole when a column is squeezed. Before, a squeezed column
+  could go one letter wide.
+
+**Proposal, not asked for:** a message narrower than the pane is left at
+the width its sender gave it and is not stretched to fill a wide pane.
+Stretching makes lines of text too long to read and blows pictures up past
+their real size. There is no lower limit on the shrinking: a message laid
+out 2000 pixels wide becomes very small in a 600-pixel pane rather than
+scrolling sideways.
+
+Not verified: how the owner's real newsletters look. Only a made-up wide
+message has been tried.
+
 ### Changing a message's subject (asked for by the owner, 19 November 2026)
 
 The owner asked for Outlook's ability to change the subject of a message

@@ -270,6 +270,11 @@ the link at its place on the screen shows its destination, and that the
 addresses in the plain text became links. It also reports a row's height
 before and after changing the spacing setting.
 
+Since 9 December it delivers a formatted message laid out far wider than
+the reading pane and reports that nothing in it reaches past the pane's
+edge, and that a link at its far right still shows its destination when
+clicked where it appears on the screen.
+
 It also shift-clicks and Ctrl-clicks onto unread messages (the selection
 must grow and nothing may be marked read), changes a message's subject with
 F2 (the list, the reader and search must follow, and the server's copy must

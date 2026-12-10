@@ -556,14 +556,19 @@ export function App() {
   });
   const editable = () => ["drafts", "outbox"].includes(folder()?.role ?? "");
 
-  /** Writes the open message to the downloads folder as a mail file. */
-  function exportMessage() {
+  /** Writes the open message out as a mail file, where the user says. */
+  async function exportMessage() {
     const t = target() ?? (message() && folderId() ? { row: message()!, folder: folderId()! } : undefined);
     if (!t) return;
-    core
-      .send({ type: "exportMessage", folder: t.folder, id: t.row.id })
-      .then((r) => setNotice(`Saved to your Downloads folder as ${r.name}`))
-      .catch((e) => setNotice(String(e?.message ?? e)));
+    try {
+      const subject = t.row.subject.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+      const to = await core.chooseSavePath(`${subject || "message"}.eml`);
+      if (to === null) return;
+      const r = await core.send({ type: "exportMessage", folder: t.folder, id: t.row.id, to: to ?? null });
+      setNotice(to ? `Saved as ${r.path}` : `Saved to your Downloads folder as ${r.name}`);
+    } catch (e) {
+      setNotice(String((e as Error)?.message ?? e));
+    }
   }
 
   /** Shows the calendar, people or tasks, closing settings if it is open. */
@@ -648,7 +653,7 @@ export function App() {
         entry("new", "New message"),
         { label: "Add account…", run: () => setPanel({ kind: "add" }) },
         null,
-        { label: "Save message as a file", run: exportMessage, disabled: !message() },
+        { label: "Save message as…", run: () => void exportMessage(), disabled: !message() },
         entry("print", "Print…"),
         null,
         entry("settings", "Settings"),
@@ -772,6 +777,9 @@ export function App() {
         </button>
         <button onClick={toggleFlag} disabled={!target()} title="Flag (Insert)">
           {message()?.flagged ? "Unflag" : "Flag"}
+        </button>
+        <button onClick={() => void exportMessage()} disabled={!target()} title="Save this message as a file, where you choose">
+          Save…
         </button>
         <span class="toolbar-note" />
         <button class="quiet" onClick={scrollTest} disabled={testing() || searching() || !folder()?.total}>

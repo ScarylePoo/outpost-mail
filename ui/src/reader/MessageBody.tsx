@@ -14,6 +14,7 @@ import { appearance, readingFamily } from "../core/appearance";
 import { SenderCheckPanel } from "./SenderCheck";
 import { InvitationCard } from "./InvitationCard";
 import { createLinks, LinkBar, LinkedText } from "./links";
+import { FIT_STYLE, fitMessage } from "./fit";
 
 /** Nothing from the network, unless this sender's pictures are allowed. */
 const framePolicy = (pictures: boolean) =>
@@ -24,12 +25,7 @@ const framePolicy = (pictures: boolean) =>
 // (dark text with no background is the commonest case) and recolouring it
 // reliably is not possible. The reading font and size are the default for
 // text the message does not style itself.
-//
-// Mail is laid out for a fixed width, usually 600 pixels of nested tables,
-// and its own rules for narrow screens were in the style sheet that
-// render.rs threw away. So the fitting is done here: nothing may insist on
-// being wider than the pane, and what still does not fit is shrunk as a
-// whole (watchFrame).
+// How a message is made to fit the pane's width is in fit.ts.
 const frameStyle = (dark: boolean) => `
   html { color-scheme: light; background: #fff; }
   body {
@@ -39,12 +35,6 @@ const frameStyle = (dark: boolean) => `
     /* Not "anywhere": that lets a squeezed table column go one letter wide. */
     overflow-wrap: break-word;
   }
-  html { overflow: hidden; }
-  body { box-sizing: border-box; transform-origin: 0 0; }
-  table, tbody, tr, td, th, div, p, center, img, pre, blockquote, h1, h2, h3, ul, ol {
-    max-width: 100% !important; min-width: 0 !important;
-  }
-  img { height: auto; }
   a { color: #1f5fbf; }
   pre { white-space: pre-wrap; }
   blockquote { margin: 8px 0; padding-left: 12px; border-left: 3px solid #dcdfe4; color: #5b626c; }
@@ -56,7 +46,7 @@ function frameDocument(html: string, pictures: boolean, dimmed: boolean): string
     `<!doctype html><html><head><meta charset="utf-8">` +
     `<meta http-equiv="Content-Security-Policy" content="${framePolicy(pictures)}">` +
     `<meta name="referrer" content="no-referrer">` +
-    `<style>${frameStyle(dark)}${dimmed ? "body { opacity: 0.55; }" : ""}</style></head><body>${html}</body></html>`
+    `<style>${frameStyle(dark)}${FIT_STYLE}${dimmed ? "body { opacity: 0.55; }" : ""}</style></head><body>${html}</body></html>`
   );
 }
 
@@ -170,22 +160,7 @@ export function MessageBody(props: {
     const doc = frame.contentDocument;
     if (!doc) return;
     const fit = () => {
-      // Whatever is still wider than the pane (a picture in a table cell
-      // will not give way, nor will one long word) is shown smaller, the
-      // whole message together, the way a phone shows a wide page.
-      const root = doc.documentElement;
-      const body = doc.body;
-      body.style.width = "";
-      body.style.transform = "";
-      const room = root.clientWidth;
-      const wide = Math.max(root.scrollWidth, body.scrollWidth);
-      if (room > 0 && wide > room + 1) {
-        body.style.width = `${wide}px`;
-        body.style.transform = `scale(${room / wide})`;
-      }
-      // Measured from the content, not the page: a page is never shorter
-      // than its window, so the frame would never get shorter again.
-      frame.style.height = `${Math.ceil(body.getBoundingClientRect().bottom)}px`;
+      frame.style.height = `${fitMessage(doc)}px`;
       const found: ReturnType<typeof spots> = [];
       for (const link of doc.querySelectorAll("a[href]")) {
         const href = link.getAttribute("href") ?? "";

@@ -921,11 +921,24 @@ fn new_mail_is_announced_and_an_account_can_be_changed_and_removed() {
         panic!()
     };
     let row = rows.iter().find(|r| r.subject == "first new").unwrap();
-    let Response::AttachmentSaved { path, name } = core.handle(Command::ExportMessage { folder: inbox.clone(), id: row.id }).unwrap() else {
+    let Response::AttachmentSaved { path, name } = core.handle(Command::ExportMessage { folder: inbox.clone(), id: row.id, to: None }).unwrap() else {
         panic!()
     };
     assert_eq!(name, "first new.eml");
-    assert_eq!(std::fs::read(path).unwrap(), message(2, "first new", "hello"));
+    assert_eq!(std::fs::read(&path).unwrap(), message(2, "first new", "hello"));
+
+    // Or to a file of the user's choosing, replacing what is there.
+    let chosen = std::path::Path::new(&path).with_file_name("kept by me.eml");
+    std::fs::write(&chosen, b"an older file").unwrap();
+    let Response::AttachmentSaved { name, .. } = core
+        .handle(Command::ExportMessage { folder: inbox.clone(), id: row.id, to: Some(chosen.to_string_lossy().into_owned()) })
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(name, "kept by me.eml");
+    assert_eq!(std::fs::read(&chosen).unwrap(), message(2, "first new", "hello"));
+    assert!(core.handle(Command::ExportMessage { folder: inbox.clone(), id: row.id, to: Some("somewhere.eml".into()) }).is_err());
 
     // The account's server and signature can be changed; the stored
     // password follows the server's name.

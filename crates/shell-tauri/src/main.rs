@@ -77,6 +77,20 @@ fn reveal_download(downloads: State<'_, Downloads>, path: String) -> Result<(), 
     tauri_plugin_opener::reveal_item_in_dir(path).map_err(|e| e.to_string())
 }
 
+/// Asks where to save a file, in the system's own dialog, starting in the
+/// downloads folder with `name` filled in. `None` if the user backed out.
+/// Nothing is written here: the answer goes back to the core.
+#[tauri::command]
+async fn choose_save_path(app: tauri::AppHandle, downloads: State<'_, Downloads>, name: String) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let name: String = name.chars().map(|c| if c.is_control() || "\\/:*?\"<>|".contains(c) { '_' } else { c }).collect();
+    let mut dialog = app.dialog().file().set_title("Save message").set_file_name(name).add_filter("Mail message", &["eml"]);
+    if let Some(dir) = &downloads.0 {
+        dialog = dialog.set_directory(dir);
+    }
+    Ok(dialog.blocking_save_file().and_then(|chosen| chosen.into_path().ok()).map(|path| path.to_string_lossy().into_owned()))
+}
+
 /// App self-test support (docs/testing.md). When OUTPOST_PROBE_ACCOUNT holds
 /// account details as JSON, the interface adds that account, watches what
 /// happens for a few seconds and reports what the window shows through
@@ -330,6 +344,7 @@ fn main() {
             probe_account,
             open_link,
             reveal_download,
+            choose_save_path,
             set_unread,
             notify,
             set_zoom,

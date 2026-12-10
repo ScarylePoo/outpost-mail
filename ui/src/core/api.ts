@@ -43,7 +43,7 @@ export type Command =
   | { type: "setAppearance"; appearance: Appearance }
   | { type: "updateAccount"; account: FolderId; host: string; port: number; encrypted: boolean; signature: string; password?: string | null }
   | { type: "removeAccount"; account: FolderId; password?: string | null }
-  | { type: "exportMessage"; folder: FolderId; id: number }
+  | { type: "exportMessage"; folder: FolderId; id: number; to?: string | null }
   | { type: "getProtection" }
   | { type: "setProtection"; protection: Protection; password?: string | null }
   | { type: "setProtectionPassword"; current?: string | null; new?: string | null }
@@ -547,6 +547,11 @@ export interface Transport {
   openLink(url: string): Promise<void>;
   /** Shows a saved attachment in the system's file manager. */
   revealDownload(path: string): Promise<void>;
+  /**
+   * Asks where to save a file. Resolves to the file chosen, to `null` if the
+   * user backed out, or to `undefined` where there is no such dialog.
+   */
+  chooseSavePath(name: string): Promise<string | null | undefined>;
   /** Shows a system notification. */
   notify(title: string, body: string): Promise<void>;
   /** Shows the unread count on the tray icon. */

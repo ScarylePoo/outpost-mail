@@ -271,9 +271,12 @@ addresses in the plain text became links. It also reports a row's height
 before and after changing the spacing setting.
 
 Since 9 December it delivers a formatted message laid out far wider than
-the reading pane and reports that nothing in it reaches past the pane's
-edge, and that a link at its far right still shows its destination when
-clicked where it appears on the screen.
+the reading pane, built the way newsletters are, and reports that nothing
+in it reaches past the pane's edge, that it was not shrunk to get there,
+that its two wide columns now sit one under the other while a small table
+that fits was left alone, that a part hidden by the sender stayed hidden,
+and that a link in it still shows its destination when clicked where it
+appears on the screen.
 
 It also shift-clicks and Ctrl-clicks onto unread messages (the selection
 must grow and nothing may be marked read), changes a message's subject with

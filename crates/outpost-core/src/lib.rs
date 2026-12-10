@@ -1000,7 +1000,21 @@ impl Core {
                 self.inner.sink.emit(Event::AccountRemoved { account: account.id.clone() });
                 Ok(Response::Accepted)
             }
-            Command::ExportMessage { folder, id } => {
+            Command::ExportMessage { folder, id, to: Some(to) } => {
+                let account = self.account(&folder)?;
+                let raw = self.read(&account, id)?;
+                // The user picked this file in the system's own dialog,
+                // which has already asked about replacing one that exists.
+                let path = PathBuf::from(&to);
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                if name.is_empty() || !path.is_absolute() {
+                    return Err(CoreError::new(ErrorCode::NotPossible, "that is not a file a message can be saved as"));
+                }
+                std::fs::write(&path, &raw)
+                    .map_err(|e| CoreError::new(ErrorCode::Internal, format!("could not save the file: {e}")))?;
+                Ok(Response::AttachmentSaved { path: to, name })
+            }
+            Command::ExportMessage { folder, id, to: None } => {
                 let account = self.account(&folder)?;
                 let Some(downloads) = &self.inner.downloads_dir else {
                     return Err(CoreError::new(ErrorCode::NotPossible, "there is no downloads folder to save to"));

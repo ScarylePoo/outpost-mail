@@ -249,9 +249,15 @@ pub enum Command {
         #[serde(default)]
         password: Option<Secret>,
     },
-    /// Writes a message to the downloads folder as a standard mail file
-    /// (`.eml`), exactly as it was received.
-    ExportMessage { folder: FolderId, id: i64 },
+    /// Writes a message out as a standard mail file (`.eml`), exactly as it
+    /// was received: to `to`, the file the user chose, or without one to
+    /// the downloads folder under the message's subject.
+    ExportMessage {
+        folder: FolderId,
+        id: i64,
+        #[serde(default)]
+        to: Option<String>,
+    },
     /// The protection settings.
     GetProtection,
     /// Changes the protection settings. `password` is needed if one is set.

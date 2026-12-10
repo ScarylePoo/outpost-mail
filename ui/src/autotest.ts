@@ -217,7 +217,13 @@ async function probe(details: string): Promise<string> {
       const holder = document.querySelector(".message-frame") as HTMLElement | null;
       const edge = Math.max(0, ...[...(frame()?.querySelectorAll("td, div, img, b") ?? [])].map((e) => e.getBoundingClientRect().right));
       const pane = holder?.clientWidth ?? 0;
-      lines.push(`a message 2400 wide in a pane ${pane} wide reaches ${Math.round(edge)}: ${edge > 0 && edge <= pane + 1 ? "fits" : "DOES NOT FIT"} (${frame()?.body.style.transform || "not shrunk"})`);
+      const at = (q: string) => frame()?.querySelector(q)?.getBoundingClientRect();
+      lines.push(`a message 1800 wide in a pane ${pane} wide reaches ${Math.round(edge)}: ${edge > 0 && edge <= pane + 1 ? "fits" : "DOES NOT FIT"} (${frame()?.body.style.transform || "not shrunk"})`);
+      lines.push(
+        `its two columns: ${(at("b")?.top ?? 0) > (at("div")?.bottom ?? 1e9) - 1 ? "one under the other" : "STILL SIDE BY SIDE"}; ` +
+          `the footnote and its number: ${Math.abs((at("i")?.top ?? 0) - (at("u")?.top ?? 99)) < 12 ? "still side by side" : "PULLED APART"}; ` +
+          `the part for phones: ${[...(frame()?.querySelectorAll("td") ?? [])].some((c) => c.textContent === "Phones only" && c.getBoundingClientRect().height > 0) ? "SHOWN" : "still hidden"}`,
+      );
       lines.push(`a link at its far right goes to: ${await clickLink()}`);
     }
     await open("Selftest message 7");

@@ -419,6 +419,9 @@ export const stubTransport: Transport = {
     window.open(url, "_blank", "noopener");
   },
   async revealDownload() {},
+  async chooseSavePath() {
+    return undefined;
+  },
   async notify() {},
   async setUnread() {},
   onMailto(listener) {

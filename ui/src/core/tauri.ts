@@ -15,6 +15,9 @@ export const tauriTransport: Transport = {
   revealDownload(path) {
     return invoke("reveal_download", { path });
   },
+  chooseSavePath(name) {
+    return invoke<string | null>("choose_save_path", { name });
+  },
   notify(title, body) {
     return invoke("notify", { title, body });
   },

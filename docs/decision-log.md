@@ -81,28 +81,49 @@ nested tables. Its own rules for narrow screens live in a style sheet, and
 from the network). So a message wider than the pane was simply cut off or
 scrolled sideways.
 
-Built, in `ui/src/reader/MessageBody.tsx`:
+Built, in `ui/src/reader/fit.ts`, in three steps, each used only if the
+one before was not enough:
 
-- Nothing in a message may insist on a width: tables, cells, blocks and
-  pictures are capped at the pane's width and lose any minimum width, over
-  whatever the message says.
-- What is still too wide (a picture inside a table cell does not give way,
-  nor does a fixed-width block inside one) is shown smaller, the whole
-  message together, so that it exactly fits. The links laid over the
-  message follow, and the frame's height is taken from the content so that
-  it also gets shorter again.
-- Words are kept whole when a column is squeezed. Before, a squeezed column
-  could go one letter wide.
+1. Nothing in a message may insist on a width: tables, cells, blocks and
+   pictures are capped at the pane's width and lose any minimum width, over
+   whatever the message says.
+2. **Decided (owner, 9 December 2026): tables that do not fit stop being
+   tables.** Their cells become blocks and stack one under the other, the
+   way the owner has done it by hand with CSS. Tables of a single column go
+   first: they are only wrappers holding a width, nothing looks different
+   without them, and what is inside is then free to narrow. Only when no
+   such wrapper is left do tables with real columns go, the outermost
+   first. A table that fits is left as its sender drew it (a footnote
+   beside its number, a button, two short columns). Cells that only kept
+   columns apart are dropped, and anything the message hid with
+   `display: none` (mail carries a second layout for phones) stays hidden.
+3. What is still too wide is shown smaller, the whole message together.
+   The first version (earlier the same day) did only this and made wide
+   mail too small to read; it is now the last resort.
+
+Also: the links laid over the message follow whatever was done, the frame's
+height is taken from the content so that it gets shorter again, and words
+are kept whole when a column is squeezed.
 
 **Proposal, not asked for:** a message narrower than the pane is left at
 the width its sender gave it and is not stretched to fill a wide pane.
-Stretching makes lines of text too long to read and blows pictures up past
-their real size. There is no lower limit on the shrinking: a message laid
-out 2000 pixels wide becomes very small in a 600-pixel pane rather than
-scrolling sideways.
 
-Not verified: how the owner's real newsletters look. Only a made-up wide
-message has been tried.
+Checked on one real message the owner saved for the purpose (nested
+600-pixel tables, a phone layout hidden inline): at a pane about 500 pixels
+wide it reads at full size, the picture-and-headline row stacks, and the
+two short columns and the footnotes stay as they were. That was done in a
+browser with the real sanitiser and this code, pictures blocked; it has not
+been seen in the app on the owner's mail.
+
+### Saving a message asks where (asked for by the owner, 9 December 2026)
+
+"Save…" on the toolbar and "Save message as…" in the File menu open the
+system's own save dialog, starting in the downloads folder with the subject
+as the file name, and the message is written to the file chosen, exactly as
+received. Before, the menu entry wrote to the downloads folder without
+asking. The shell only asks the question; the core writes the file
+(`ExportMessage` with `to`). The core test covers the writing. The dialog
+itself is not covered by any unattended test.
 
 ### Changing a message's subject (asked for by the owner, 19 November 2026)
 

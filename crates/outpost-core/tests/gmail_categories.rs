@@ -191,3 +191,69 @@ fn an_ordinary_server_has_no_categories() {
     assert!(info.categories.is_empty());
     assert_eq!(subjects(&core, &info.id, Some("primary"), false), ["half price"]);
 }
+
+/// Gmail files what is sent through it in Sent by itself. Outpost uploads
+/// no copy of its own, and must fetch Gmail's at once rather than at the
+/// next full pass, or the message just sent is nowhere to be seen.
+#[test]
+fn mail_sent_through_gmail_is_in_sent_straight_away() {
+    use common::smtp::SmtpSink;
+    use outpost_core::api::{DraftContent, SendingSettings};
+
+    let Some(server) = TestServer::start() else { return };
+    let sink = SmtpSink::start();
+    let mut other = server.other_client("gus");
+    other.append("INBOX", "", &message(1, "hello", "body"));
+    let front = GmailFront::start(server.port);
+    let data = TempDir::new();
+    let (tx, events) = mpsc::channel();
+    let config = Config { data_dir: Some(data.path().to_path_buf()), downloads_dir: None };
+    let core = Core::start_with_secrets(config, Arc::new(MemorySecrets::default()), move |event| {
+        let _ = tx.send(event);
+    })
+    .unwrap();
+    core.handle(Command::AddAccount {
+        host: "127.0.0.1".into(),
+        port: front.port,
+        encrypted: false,
+        username: "gus".into(),
+        password: Secret(PASSWORD.into()),
+        remember: true,
+        sending: Some(SendingSettings {
+            name: "Gus".into(),
+            address: "gus@example.com".into(),
+            host: "127.0.0.1".into(),
+            port: sink.port,
+            security: "plaintext".into(),
+        }),
+    })
+    .unwrap();
+    wait_for(&events, "the account to be up to date", |e| match e {
+        Event::AccountStatus { status, .. } if status.state == SyncState::UpToDate => Some(()),
+        _ => None,
+    });
+    let Response::Folders { folders } = core.handle(Command::ListFolders).unwrap() else { panic!() };
+    let sent = folders.iter().find(|f| f.role.as_deref() == Some("sent")).unwrap().id.clone();
+
+    let draft = DraftContent { to: "ann@example.com".into(), subject: "on my way".into(), body: "See you at six.\n".into(), ..DraftContent::default() };
+    core.handle(Command::SendMessage { account: "acct/gus".into(), draft, delay_seconds: 0 }).unwrap();
+
+    // The test plays Gmail's part: a moment after the message is handed
+    // over, a copy of it appears in the sender's Sent folder.
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while sink.messages().is_empty() {
+        assert!(Instant::now() < deadline, "the message was never handed to the outgoing server");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(other.subjects_in("Sent").is_empty(), "Outpost uploaded no copy of its own");
+    std::thread::sleep(Duration::from_millis(1500));
+    other.append("Sent", "\\Seen", &sink.messages()[0].message);
+
+    // Seconds, where the next full pass would have been ten minutes away.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while subjects(&core, &sent, None, false) != ["on my way"] {
+        assert!(Instant::now() < deadline, "the sent message did not appear in Sent");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(other.subjects_in("Sent").len(), 1, "and there is one copy on the server, not two");
+}

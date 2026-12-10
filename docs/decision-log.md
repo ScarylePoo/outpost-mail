@@ -171,10 +171,18 @@ Gmail refuses, nothing changes and no tabs appear.
 Not measured: the list queries gained a condition. The scrolling
 benchmarks in `docs/performance-results.md` were not run again.
 
-**Found on the way, not changed:** on Gmail, Outpost does not upload a copy
-of a sent message (Gmail files its own) and drops the local one; Gmail's
-copy then arrives at the next full pass, which can be up to ten minutes
-later. Until then the sent message is not in Sent.
+### Decided (owner, 10 December 2026): on Gmail, Sent is fetched right after sending
+
+Gmail files what is sent through it in Sent by itself, so Outpost uploads
+no copy and drops its own (two copies otherwise). Gmail's copy used to
+arrive only at the next full pass, up to ten minutes later; until then the
+message just sent was in no folder. Now, straight after a message is sent
+through such a server, the Sent folder alone is brought up to date, with
+two more looks a couple of seconds apart if the copy is not there yet.
+
+Tested with the Gmail stand-in and a test that plays Gmail's part by
+filing the copy a moment after the message is handed over: it is in Sent
+within seconds, and there is one copy on the server. Not tried on Gmail.
 
 ### Decided (owner, 9 December 2026): deleting can be undone for 5 seconds
 

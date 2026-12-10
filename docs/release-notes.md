@@ -29,6 +29,12 @@ only.
 - Shows whether your mail server verified each sender, and holds messages
   that failed at arm's length: links off, attachments off.
 - Pictures from the internet are blocked until you allow a sender.
+- Formatted mail laid out wider than the reading pane is rearranged to fit
+  it, rather than cut off or shrunk.
+- Gmail's inbox categories (Primary, Promotions, Social, Updates, Forums)
+  as tabs over the inbox.
+- Your own subject for a message you were sent, without changing the
+  message; delete with a few seconds to undo; save a message as a file.
 - Calendars, tasks and contacts from CalDAV and CardDAV servers; meeting
   invitations answered from the message.
 - Light, dark and other colour schemes; your choice of fonts and sizes.

@@ -46,6 +46,9 @@ pub(super) async fn replay(
                 Ok(touched) => {
                     store.index().finish_action(entry.id)?;
                     summary.actions_replayed += 1;
+                    if matches!(entry.action, Action::Send { .. }) && session.has("X-GM-EXT-1") {
+                        summary.sent_left_to_server += 1;
+                    }
                     for folder_id in touched {
                         progress(Progress::FolderChanged { folder_id });
                     }

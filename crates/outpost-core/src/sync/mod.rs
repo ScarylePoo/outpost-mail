@@ -153,6 +153,9 @@ pub struct Summary {
     pub folders_reset: usize,
     /// Things the user did that were carried out on the server.
     pub actions_replayed: usize,
+    /// Messages sent through a server that files sent mail itself (Gmail):
+    /// no copy was uploaded, and the server's own is still to be fetched.
+    pub sent_left_to_server: usize,
 }
 
 /// How the rest of the app prods a running sync.
@@ -653,6 +656,39 @@ async fn pass(
     Ok(summary)
 }
 
+/// Brings the Sent folder up to date straight after sending through a
+/// server that files sent mail itself. Without this the message just sent
+/// would be in no folder here until the next full pass, minutes later.
+///
+/// The server may take a moment to file its copy, so if nothing new is
+/// there yet this looks again, twice, a couple of seconds apart.
+async fn fetch_sent(
+    session: &mut Session,
+    store: &Store,
+    options: &Options,
+    stop: &Stop,
+    progress: &mut (dyn FnMut(Progress) + Send),
+) -> Result<()> {
+    for attempt in 0..3 {
+        let Some(sent) = store.index().remote_folders()?.into_iter().find(|f| f.special_use.as_deref() == Some("sent")) else {
+            return Ok(());
+        };
+        if attempt > 0 {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            stop.check()?;
+        }
+        let mut summary = Summary::default();
+        sync_folder(session, store, &sent, options, stop, progress, &mut summary).await?;
+        if summary.headers_fetched > 0 {
+            session.examine(&sent.remote_name, None).await?;
+            download_bodies(session, store, &sent, None, options, stop, progress, &mut summary).await?;
+            break;
+        }
+    }
+    progress(Progress::Idle);
+    Ok(())
+}
+
 /// Runs one complete pass and signs out.
 pub async fn sync_once(
     store: &Store,
@@ -821,6 +857,9 @@ async fn connected(
                 if acted.load(std::sync::atomic::Ordering::Relaxed) {
                     let mut summary = Summary::default();
                     actions::replay(&mut session, store, options, password, progress, &mut summary).await?;
+                    if summary.sent_left_to_server > 0 {
+                        fetch_sent(&mut session, store, options, stop, progress).await?;
+                    }
                     if !pushed {
                         continue;
                     }

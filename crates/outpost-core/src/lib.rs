@@ -562,16 +562,17 @@ impl Core {
                 core_version: env!("CARGO_PKG_VERSION").to_string(),
             }),
             Command::ListFolders => self.list_folders(),
-            Command::FolderLayout { folder, conversations } => {
+            Command::FolderLayout { folder, conversations, category } => {
+                let category = category.as_deref();
                 let preview_lens = match self.target(&folder)? {
                     Target::Synthetic(f) => (0..f.info.total)
                         .map(|i| synthetic::preview_len(f.seed, i))
                         .collect(),
                     Target::Folder(account, id) if conversations => {
-                        account.store.index().conversation_lens(id).map_err(internal)?
+                        account.store.index().conversation_lens((id, category)).map_err(internal)?
                     }
                     Target::Folder(account, id) => {
-                        account.store.index().preview_lens(id).map_err(internal)?
+                        account.store.index().preview_lens((id, category)).map_err(internal)?
                     }
                     Target::Account(_) => Vec::new(),
                 };
@@ -586,7 +587,9 @@ impl Core {
                 offset,
                 limit,
                 conversations,
+                category,
             } => {
+                let category = category.as_deref();
                 let limit = limit.min(MAX_PAGE);
                 let (offset, total, rows) = match self.target(&folder)? {
                     Target::Synthetic(f) => {
@@ -597,9 +600,9 @@ impl Core {
                     }
                     Target::Folder(account, id) if conversations => {
                         let index = account.store.index();
-                        let total = index.conversation_total(id).map_err(internal)?;
+                        let total = index.conversation_total((id, category)).map_err(internal)?;
                         let start = offset.min(total);
-                        let rows = index.conversation_page(id, start, limit).map_err(internal)?;
+                        let rows = index.conversation_page((id, category), start, limit).map_err(internal)?;
                         let own: Vec<String> = account
                             .config()
                             .map(|c| [c.identity().map(|i| i.address), Some(c.username)].into_iter().flatten().collect())
@@ -608,9 +611,9 @@ impl Core {
                     }
                     Target::Folder(account, id) => {
                         let index = account.store.index();
-                        let total = index.folder_total(id).map_err(internal)?;
+                        let total = index.folder_total((id, category)).map_err(internal)?;
                         let start = offset.min(total);
-                        let rows = index.page(id, start, limit).map_err(internal)?;
+                        let rows = index.page((id, category), start, limit).map_err(internal)?;
                         (start, total, message_rows(rows, start, &account.checking_server()))
                     }
                     Target::Account(_) => (0, 0, Vec::new()),
@@ -837,14 +840,15 @@ impl Core {
                     name,
                 })
             }
-            Command::LocateMessage { folder, id, conversations } => {
+            Command::LocateMessage { folder, id, conversations, category } => {
+                let category = category.as_deref();
                 let index = match self.target(&folder)? {
                     Target::Synthetic(f) => (id >= 0 && id < f.info.total as i64).then_some(id as u32),
                     Target::Folder(account, folder_id) if conversations => {
-                        account.store.index().conversation_position(folder_id, id).map_err(internal)?
+                        account.store.index().conversation_position((folder_id, category), id).map_err(internal)?
                     }
                     Target::Folder(account, folder_id) => {
-                        account.store.index().position(folder_id, id).map_err(internal)?
+                        account.store.index().position((folder_id, category), id).map_err(internal)?
                     }
                     Target::Account(_) => None,
                 };
@@ -1532,8 +1536,32 @@ impl Core {
                 total: 0,
                 unread: 0,
                 role: None,
+                categories: Vec::new(),
             });
-            folders.extend(folder_tree(&account.id, account.store.index().folders().map_err(internal)?));
+            let mut tree = folder_tree(&account.id, account.store.index().folders().map_err(internal)?);
+            // The categories of a folder the server sorts (Gmail's inbox).
+            let counts = account.store.index().category_counts().map_err(internal)?;
+            for folder in &mut tree {
+                let mine: Vec<_> = counts.iter().filter(|c| format!("{}/{}", account.id, c.folder) == folder.id).collect();
+                if mine.is_empty() {
+                    continue;
+                }
+                let (total, unread) = mine.iter().fold((0, 0), |(t, u), c| (t + c.total, u + c.unread));
+                folder.categories.push(api::CategoryInfo {
+                    name: store::index::PRIMARY.into(),
+                    total: folder.total.saturating_sub(total),
+                    unread: folder.unread.saturating_sub(unread),
+                });
+                for name in imap::session::GMAIL_CATEGORIES {
+                    let found = mine.iter().find(|c| c.name == name);
+                    folder.categories.push(api::CategoryInfo {
+                        name: name.into(),
+                        total: found.map_or(0, |c| c.total),
+                        unread: found.map_or(0, |c| c.unread),
+                    });
+                }
+            }
+            folders.extend(tree);
         }
         Ok(Response::Folders { folders })
     }
@@ -1681,6 +1709,7 @@ fn folder_tree(account_id: &str, rows: Vec<store::index::FolderRow>) -> Vec<Fold
                 total: row.total,
                 unread: row.unread,
                 role: role.map(String::from),
+                categories: Vec::new(),
             });
             if !(hoist_inbox_children && role == Some("inbox")) {
                 place(account_id, rows, &row.path, depth.saturating_add(1), false, out);
@@ -2135,6 +2164,7 @@ fn synthetic_folders() -> Vec<SyntheticFolder> {
             // Matches synthetic::row, which marks 12% unread.
             unread: total / 100 * 12,
             role: (name == "Inbox").then(|| "inbox".to_string()),
+            categories: Vec::new(),
         },
         seed,
     };

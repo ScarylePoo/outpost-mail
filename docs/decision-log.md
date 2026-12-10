@@ -125,6 +125,57 @@ asking. The shell only asks the question; the core writes the file
 (`ExportMessage` with `to`). The core test covers the writing. The dialog
 itself is not covered by any unattended test.
 
+### Decided (owner, 10 December 2026): Gmail's inbox categories are shown as tabs
+
+Gmail sorts an inbox into Primary, Promotions, Social, Updates and Forums.
+It leaves no mark on the messages that a mail program can read, so Outpost
+asks: Gmail's IMAP server accepts searches in Gmail's own search language
+(`X-GM-RAW`, documented by Google), and "category:promotions" is one.
+
+Built:
+
+- **Sync.** On a server that advertises Gmail's extensions (`X-GM-EXT-1`),
+  each time the inbox is brought up to date it is asked four more
+  questions, one per category, and answers with the UIDs. Primary is what
+  is in none. Only the inbox is asked about. If any of the four fails,
+  what was known before stays; the rest of the sync is not affected.
+- **Store.** A table `category(message, folder, name)` in the index,
+  created if missing (no schema change, no rebuild). It is only what the
+  server said last and is asked for again at every sync, so losing it
+  costs nothing. A message that leaves the inbox stops counting at once.
+- **Core.** `FolderInfo.categories` lists a sorted folder's categories with
+  totals and unread counts. `ListMessages`, `FolderLayout` and
+  `LocateMessage` take an optional `category`. In conversation view a
+  conversation is in the category of its newest message in the folder.
+- **Interface.** A sorted inbox gets tabs over the list, each with its
+  unread count; categories with no mail are left out.
+
+**Proposals, not asked for:**
+
+- The inbox opens on **Primary**, as Gmail's does, and there is an **All**
+  tab at the end for the inbox unsorted. The tab chosen is remembered
+  while the window is open, not across restarts.
+- New-mail notifications and the unread count on the folder still count
+  every category.
+- Moving a message between categories is not offered (Gmail has no way to
+  do it over IMAP that is known to work).
+- Search is not limited to the open tab.
+
+**Not verified: Gmail itself.** The tests use a stand-in that makes the
+test server look like Gmail (it advertises the extension and answers the
+category search from a header). Whether real Gmail answers
+`UID SEARCH X-GM-RAW "category:promotions"` in the inbox as expected has
+not been tried: the owner's account is the first real one this runs on. If
+Gmail refuses, nothing changes and no tabs appear.
+
+Not measured: the list queries gained a condition. The scrolling
+benchmarks in `docs/performance-results.md` were not run again.
+
+**Found on the way, not changed:** on Gmail, Outpost does not upload a copy
+of a sent message (Gmail files its own) and drops the local one; Gmail's
+copy then arrives at the next full pass, which can be up to ten minutes
+later. Until then the sent message is not in Sent.
+
 ### Decided (owner, 9 December 2026): deleting can be undone for 5 seconds
 
 After a delete, a bar at the bottom says what was deleted and offers Undo

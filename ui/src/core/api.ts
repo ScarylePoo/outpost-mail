@@ -9,8 +9,8 @@ export type FolderId = string;
 export type Command =
   | { type: "ping" }
   | { type: "listFolders" }
-  | { type: "folderLayout"; folder: FolderId; conversations?: boolean }
-  | { type: "listMessages"; folder: FolderId; offset: number; limit: number; conversations?: boolean }
+  | { type: "folderLayout"; folder: FolderId; conversations?: boolean; category?: string | null }
+  | { type: "listMessages"; folder: FolderId; offset: number; limit: number; conversations?: boolean; category?: string | null }
   | { type: "openMessage"; folder: FolderId; id: number }
   | { type: "openThread"; folder: FolderId; id: number }
   | { type: "recheckSignature"; folder: FolderId; id: number }
@@ -59,7 +59,7 @@ export type Command =
   | { type: "createFolder"; parent: FolderId; name: string }
   | { type: "deleteFolder"; folder: FolderId }
   | { type: "saveAttachment"; folder: FolderId; id: number; index: number }
-  | { type: "locateMessage"; folder: FolderId; id: number; conversations?: boolean }
+  | { type: "locateMessage"; folder: FolderId; id: number; conversations?: boolean; category?: string | null }
   | { type: "listAccounts" }
   | {
       type: "addAccount";
@@ -88,6 +88,18 @@ export interface FolderInfo {
   unread: number;
   /** inbox, drafts, sent, archive, junk or trash, when known. */
   role: string | null;
+  /**
+   * The categories the server sorts this folder into (Gmail does this to an
+   * inbox), "primary" first. Absent for a folder without any.
+   */
+  categories?: CategoryInfo[];
+}
+
+export interface CategoryInfo {
+  /** primary, promotions, social, updates or forums. */
+  name: string;
+  total: number;
+  unread: number;
 }
 
 /** Only `verified` may ever be shown with a green check. */

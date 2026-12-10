@@ -21,7 +21,22 @@ import type {
 
 const FOLDERS: FolderInfo[] = [
   { id: "stub", name: "Browser stub account", depth: 0, total: 0, unread: 0, role: null },
-  { id: "stub/inbox", name: "Inbox", depth: 1, total: 100_000, unread: 12_000, role: "inbox" },
+  {
+    id: "stub/inbox",
+    name: "Inbox",
+    depth: 1,
+    total: 100_000,
+    unread: 12_000,
+    role: "inbox",
+    // As a Gmail inbox reports itself, so that the tabs can be seen.
+    categories: [
+      { name: "primary", total: 61_000, unread: 7_000 },
+      { name: "promotions", total: 30_000, unread: 4_200 },
+      { name: "social", total: 0, unread: 0 },
+      { name: "updates", total: 9_000, unread: 800 },
+      { name: "forums", total: 0, unread: 0 },
+    ],
+  },
   { id: "stub/small", name: "Small folder", depth: 1, total: 40, unread: 4, role: null },
   { id: "stub/empty", name: "Empty folder", depth: 1, total: 0, unread: 0, role: null },
 ];
@@ -164,19 +179,25 @@ function answer(command: Command): Response {
     if (!f) throw { code: "unknownFolder", message: `no folder "${id}"` };
     return f;
   };
+  // A category shows the first so-many rows of the folder: enough to see
+  // the list change.
+  const inView = (c: { folder: string; category?: string | null }) => {
+    const f = folder(c.folder);
+    return (c.category && f.categories?.find((k) => k.name === c.category)?.total) || (c.category ? 0 : f.total);
+  };
   switch (command.type) {
     case "ping":
       return { type: "pong", coreVersion: "stub" };
     case "listFolders":
       return { type: "folders", folders: FOLDERS };
     case "folderLayout": {
-      const total = folder(command.folder).total;
+      const total = inView(command);
       const previewLens = new Array<number>(total);
       for (let i = 0; i < total; i++) previewLens[i] = preview(i).length;
       return { type: "folderLayout", folder: command.folder, total, previewLens };
     }
     case "listMessages": {
-      const total = folder(command.folder).total;
+      const total = inView(command);
       const start = Math.min(command.offset, total);
       const end = Math.min(start + Math.min(command.limit, 1000), total);
       const rows: MessageRow[] = [];

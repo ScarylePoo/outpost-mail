@@ -31,6 +31,9 @@ pub enum Command {
         folder: FolderId,
         #[serde(default)]
         conversations: bool,
+        /// Only this category of the folder (`FolderInfo::categories`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        category: Option<String>,
     },
     /// One page of rows, in the folder's sort order.
     ListMessages {
@@ -40,6 +43,9 @@ pub enum Command {
         /// One row per conversation: its newest message in the folder.
         #[serde(default)]
         conversations: bool,
+        /// Only this category of the folder (`FolderInfo::categories`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        category: Option<String>,
     },
     /// A message, prepared for reading. `folder` is any folder of the
     /// message's account.
@@ -106,6 +112,9 @@ pub enum Command {
         /// Locate the message's conversation in the conversation list.
         #[serde(default)]
         conversations: bool,
+        /// Only this category of the folder (`FolderInfo::categories`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        category: Option<String>,
     },
     /// The accounts and what each one's sync is doing.
     ListAccounts,
@@ -578,6 +587,20 @@ pub struct FolderInfo {
     /// What the folder is for, when known: `inbox`, `drafts`, `sent`,
     /// `archive`, `junk` or `trash`.
     pub role: Option<String>,
+    /// The categories the server sorts this folder's mail into (Gmail does
+    /// this to an inbox), "primary" first. Empty for a folder without any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub categories: Vec<CategoryInfo>,
+}
+
+/// One of a folder's categories.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryInfo {
+    /// `primary`, `promotions`, `social`, `updates` or `forums`.
+    pub name: String,
+    pub total: u32,
+    pub unread: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

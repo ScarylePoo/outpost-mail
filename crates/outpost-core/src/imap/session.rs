@@ -54,6 +54,10 @@ impl SpecialUse {
     }
 }
 
+/// The categories Gmail sorts an inbox into, besides "primary" (which is
+/// whatever is in none of these). In the order Gmail shows them.
+pub const GMAIL_CATEGORIES: [&str; 4] = ["promotions", "social", "updates", "forums"];
+
 /// A folder as the server lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteFolder {
@@ -630,6 +634,31 @@ impl Session {
                 )
             )
         }))
+    }
+
+    /// Whether this is Gmail, which sorts the inbox into categories and can
+    /// be asked about them in its own search language.
+    pub fn gmail(&self) -> bool {
+        self.has("X-GM-EXT-1")
+    }
+
+    /// UIDs of the messages in the open folder that Gmail has put in one of
+    /// its inbox categories (`GMAIL_CATEGORIES`). Gmail does not mark the
+    /// messages themselves; the only way to find out is to search.
+    pub async fn gmail_category(&mut self, category: &str) -> Result<Vec<u32>> {
+        if !GMAIL_CATEGORIES.contains(&category) {
+            return Err(ImapError::Protocol(format!("{category:?} is not a Gmail category")));
+        }
+        let line = format!("UID SEARCH X-GM-RAW \"category:{category}\"");
+        let mut found = Vec::new();
+        self.conn
+            .run_raw("SEARCH", &line, |u| {
+                if let Untagged::Data(Data::Search(uids, _)) = u {
+                    found.extend(uids.into_iter().map(|n| n.get()));
+                }
+            })
+            .await?;
+        Ok(found)
     }
 
     pub async fn noop(&mut self) -> Result<()> {

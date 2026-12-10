@@ -39,6 +39,10 @@ def free_port():
 
 
 SENT = []
+# The mail server's port. For the second account the server pretends to be
+# Gmail, and Gmail files what is sent through it in the sender's Sent folder
+# itself; Outpost, knowing that, does not upload a copy of its own.
+FILES_SENT_MAIL = None
 
 
 class FakeSmtp(socketserver.StreamRequestHandler):
@@ -74,6 +78,15 @@ class FakeSmtp(socketserver.StreamRequestHandler):
                         break
                     data += part
                 SENT.append((sender, recipients, data.decode(errors="replace")))
+                user = sender.strip("<>").split("@")[0]
+                if FILES_SENT_MAIL and user == "second":
+                    try:
+                        filing = imaplib.IMAP4("127.0.0.1", FILES_SENT_MAIL)
+                        filing.login(user, PASSWORD)
+                        filing.append("Sent", "(\\Seen)", None, data)
+                        filing.logout()
+                    except Exception as e:  # reported with the rest
+                        SENT.append((sender, [], f"Subject: COULD NOT FILE THE SENT COPY: {e}"))
                 say("250 accepted")
             else:
                 say("502 not implemented")
@@ -82,6 +95,45 @@ class FakeSmtp(socketserver.StreamRequestHandler):
 class Threaded(socketserver.ThreadingMixIn, socketserver.TCPServer):
     allow_reuse_address = True
     daemon_threads = True
+
+
+def gmail_front(server_port, everyone):
+    """Makes the test mail server look like Gmail, as far as inbox categories
+    go. Returns the port to connect to instead.
+
+    It advertises Gmail's extensions, and answers a search for `category:x`
+    with the messages that carry the header `X-Test-Category: x`. (Gmail
+    keeps the category where a mail program cannot see it; the test keeps it
+    in a header.)"""
+    listener = socket.socket()
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    listener.bind(("0.0.0.0" if everyone else "127.0.0.1", 0))
+    listener.listen(16)
+
+    def pipe(source, target, find, put):
+        try:
+            while data := source.recv(65536):
+                target.sendall(data.replace(find, put))
+        except OSError:
+            pass
+        for s in (source, target):
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    def accept():
+        while True:
+            client, _ = listener.accept()
+            server = socket.create_connection(("127.0.0.1", server_port))
+            for args in (
+                (client, server, b'X-GM-RAW "category:', b'HEADER X-Test-Category "'),
+                (server, client, b"CAPABILITY IMAP4rev1 ", b"CAPABILITY IMAP4rev1 X-GM-EXT-1 "),
+            ):
+                threading.Thread(target=pipe, args=args, daemon=True).start()
+
+    threading.Thread(target=accept, daemon=True).start()
+    return listener.getsockname()[1]
 
 
 # A one-pixel PNG, served to find out whether a message's pictures load.
@@ -105,8 +157,10 @@ class Pictures(socketserver.StreamRequestHandler):
         )
 
 
-def message(n, subject, body, html=False):
+def message(n, subject, body, html=False, category=None):
     kind = "Content-Type: text/html; charset=utf-8\r\n" if html else ""
+    if category:
+        kind += f"X-Test-Category: {category}\r\n"
     return (
         # Sender checks as the receiving server would record them. Message 2
         # is a forgery: it fails.
@@ -238,6 +292,14 @@ service stats {{
             "See https://example.com/page?x=1, or www.example.org (the old site).\r\nWrite to help@example.com.",
         ))
         other.append("Projects", "", None, message(9, "Project note", "No striped animals here."))
+        # The second account reaches the server through a front that makes
+        # it look like Gmail, which would have sorted two of these three.
+        sorted_mail = imaplib.IMAP4("127.0.0.1", port)
+        sorted_mail.login("second", PASSWORD)
+        sorted_mail.append("INBOX", "", None, message(30, "Half price this week", "An offer.", category="promotions"))
+        sorted_mail.append("INBOX", "(\\Seen)", None, message(31, "Your parcel is on its way", "A notice.", category="updates"))
+        sorted_mail.append("INBOX", "", None, message(32, "Lunch on Friday", "From a person."))
+        sorted_mail.logout()
 
         # From Windows, the server inside WSL is reached at WSL's own address.
         smtp = Threaded(("0.0.0.0" if windows else "127.0.0.1", 0), FakeSmtp)
@@ -245,6 +307,9 @@ service stats {{
         # A throwaway calendar and contacts server too, if Radicale is here.
         radicale, dav = start_radicale(work, host, windows)
         report = os.path.join(shared, "report.txt")
+        global FILES_SENT_MAIL
+        FILES_SENT_MAIL = port
+        front = gmail_front(port, windows)
         env = dict(
             os.environ,
             OUTPOST_DATA=native(os.path.join(shared, "data")),
@@ -252,7 +317,7 @@ service stats {{
             # Lets these variables cross from WSL into a Windows program.
             WSLENV="OUTPOST_DATA:OUTPOST_SHELL_TEST:OUTPOST_PROBE_ACCOUNT",
             OUTPOST_PROBE_ACCOUNT=json.dumps({
-                "host": host, "port": port, "encrypted": False,
+                "host": host, "port": port, "gmailPort": front, "encrypted": False,
                 "username": "tester", "password": PASSWORD, "remember": False,
                 "sending": {
                     "name": "Self Test", "address": "tester@example.com",

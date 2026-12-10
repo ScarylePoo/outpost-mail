@@ -283,6 +283,20 @@ reports that the message is back in the list (the server's INBOX, printed
 at the end, shows it there too), then deletes another and reports that the
 bar is gone six seconds later.
 
+Gmail's categories: the self-test's second account reaches the test server
+through a small front (`gmail_front` in the script) that advertises Gmail's
+extensions and answers a category search from a test header. The report
+says that the ordinary inbox has no tabs, which tabs the Gmail-like one
+has, that it opens on Primary, and what each tab lists. The same front
+exists for the core's tests (`GmailFront`, `tests/gmail_categories.rs`),
+which check counts, each of the three list commands in both list modes,
+new mail being sorted as it arrives, and a deleted message no longer
+counting. None of this is Gmail: see the decision log.
+
+Seen once, 10 December: `first_sync_mirrors_the_account_and_changes_nothing`
+failed because its Dovecot did not start. It passed three times in a row
+straight after. Cause not looked into.
+
 It also shift-clicks and Ctrl-clicks onto unread messages (the selection
 must grow and nothing may be marked read), changes a message's subject with
 F2 (the list, the reader and search must follow, and the server's copy must

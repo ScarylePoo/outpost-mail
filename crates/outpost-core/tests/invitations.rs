@@ -92,7 +92,7 @@ fn an_invitation_is_shown_answered_filed_and_replied_to() {
     let inbox = folders.iter().find(|f| f.role.as_deref() == Some("inbox")).unwrap().id.clone();
     let message = |core: &Core, subject: &str| {
         let Response::Messages { rows, .. } =
-            core.handle(Command::ListMessages { folder: inbox.clone(), offset: 0, limit: 50, conversations: false }).unwrap()
+            core.handle(Command::ListMessages { folder: inbox.clone(), offset: 0, limit: 50, conversations: false, category: None }).unwrap()
         else {
             panic!()
         };
@@ -173,7 +173,7 @@ fn an_invitation_is_shown_answered_filed_and_replied_to() {
     other.append("INBOX", "", &invitation("CANCEL", 1));
     until("the cancellation to arrive", || {
         let Response::Messages { rows, .. } =
-            core.handle(Command::ListMessages { folder: inbox.clone(), offset: 0, limit: 50, conversations: false }).unwrap()
+            core.handle(Command::ListMessages { folder: inbox.clone(), offset: 0, limit: 50, conversations: false, category: None }).unwrap()
         else {
             panic!()
         };

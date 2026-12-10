@@ -21,7 +21,7 @@
 
 mod actions;
 
-use crate::imap::session::{RemoteFolder, SpecialUse};
+use crate::imap::session::{RemoteFolder, SpecialUse, GMAIL_CATEGORIES};
 use crate::imap::{ImapError, Server, Session};
 use crate::store::maildir::{encode_segment, Flags};
 use crate::store::sync_state::{HeaderOnly, KnownMessage, RemoteFolderInfo, SyncFolder, SyncState};
@@ -439,7 +439,37 @@ async fn sync_folder(
     state.highest_modseq = opened.highest_modseq.unwrap_or(0);
     state.headers_done = true;
     store.set_sync_state(folder.id, &state)?;
+    sync_categories(session, store, folder, progress).await;
     Ok(())
+}
+
+/// Finds out which of Gmail's categories each message of the inbox is in.
+/// The folder must be the one open on `session`.
+///
+/// Gmail leaves no mark on the messages, so it is asked, once per category,
+/// every time the inbox is brought up to date: a message can change
+/// category without anything else about it changing. This is an extra, and
+/// a server that will not answer costs the sync nothing.
+async fn sync_categories(
+    session: &mut Session,
+    store: &Store,
+    folder: &SyncFolder,
+    progress: &mut (dyn FnMut(Progress) + Send),
+) {
+    if !session.gmail() || !folder.remote_name.eq_ignore_ascii_case(b"INBOX") {
+        return;
+    }
+    let mut found = Vec::new();
+    for category in GMAIL_CATEGORIES {
+        match session.gmail_category(category).await {
+            Ok(uids) => found.push((category, uids)),
+            // Without all of the answers, what is known stays as it is.
+            Err(_) => return,
+        }
+    }
+    if let Ok(true) = store.index().set_categories(folder.id, &found) {
+        progress(Progress::FolderChanged { folder_id: folder.id });
+    }
 }
 
 /// A message up to this size is fetched whole, along with others.

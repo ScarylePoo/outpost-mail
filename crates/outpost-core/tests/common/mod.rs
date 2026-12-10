@@ -441,6 +441,55 @@ impl FlakyProxy {
     }
 }
 
+/// Sits in front of the test server and makes it look like Gmail, as far
+/// as inbox categories go: it advertises Gmail's extensions, and answers a
+/// search for `category:x` with the messages that carry the header
+/// `X-Test-Category: x` (Gmail keeps the category somewhere a client cannot
+/// see; the test keeps it in a header).
+pub struct GmailFront {
+    pub port: u16,
+}
+
+impl GmailFront {
+    pub fn start(server_port: u16) -> GmailFront {
+        fn replace(data: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
+            let mut out = Vec::with_capacity(data.len());
+            let mut rest = data;
+            while let Some(at) = rest.windows(from.len()).position(|w| w == from) {
+                out.extend_from_slice(&rest[..at]);
+                out.extend_from_slice(to);
+                rest = &rest[at + from.len()..];
+            }
+            out.extend_from_slice(rest);
+            out
+        }
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for client in listener.incoming() {
+                let Ok(client) = client else { break };
+                let Ok(server) = TcpStream::connect(("127.0.0.1", server_port)) else { continue };
+                let pipe = |mut from: TcpStream, mut to: TcpStream, find: &'static [u8], put: &'static [u8]| {
+                    std::thread::spawn(move || {
+                        let mut buffer = [0u8; 16384];
+                        loop {
+                            let Ok(n) = from.read(&mut buffer) else { break };
+                            if n == 0 || to.write_all(&replace(&buffer[..n], find, put)).is_err() {
+                                break;
+                            }
+                        }
+                        let _ = to.shutdown(std::net::Shutdown::Both);
+                        let _ = from.shutdown(std::net::Shutdown::Both);
+                    });
+                };
+                pipe(client.try_clone().unwrap(), server.try_clone().unwrap(), b"X-GM-RAW \"category:", b"HEADER X-Test-Category \"");
+                pipe(server, client, b"CAPABILITY IMAP4rev1 ", b"CAPABILITY IMAP4rev1 X-GM-EXT-1 ");
+            }
+        });
+        GmailFront { port }
+    }
+}
+
 impl OtherClient {
     /// (subject, flags) of every message in a folder, as the server has
     /// them now, sorted by subject.

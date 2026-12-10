@@ -67,7 +67,7 @@ fn folders(core: &Core) -> Vec<FolderInfo> {
 }
 
 fn subjects(core: &Core, folder: &str) -> Vec<String> {
-    match core.handle(Command::ListMessages { folder: folder.into(), offset: 0, limit: 100, conversations: false }).unwrap() {
+    match core.handle(Command::ListMessages { folder: folder.into(), offset: 0, limit: 100, conversations: false, category: None }).unwrap() {
         Response::Messages { rows, .. } => rows.into_iter().map(|r| r.subject).collect(),
         other => panic!("{other:?}"),
     }
@@ -131,13 +131,13 @@ fn an_account_is_added_synced_and_kept_up_to_date() {
         _ => None,
     });
     let Response::Messages { rows, .. } =
-        core.handle(Command::ListMessages { folder: inbox.clone(), offset: 0, limit: 10, conversations: false }).unwrap()
+        core.handle(Command::ListMessages { folder: inbox.clone(), offset: 0, limit: 10, conversations: false, category: None }).unwrap()
     else {
         panic!()
     };
     let first = rows.iter().find(|r| r.subject == "first").unwrap();
     let Response::Located { index } =
-        core.handle(Command::LocateMessage { folder: inbox.clone(), id: first.id, conversations: false }).unwrap()
+        core.handle(Command::LocateMessage { folder: inbox.clone(), id: first.id, conversations: false, category: None }).unwrap()
     else {
         panic!()
     };
@@ -237,7 +237,7 @@ fn what_the_user_does_in_the_app_reaches_the_server() {
     let folder = |role: &str| tree.iter().find(|f| f.role.as_deref() == Some(role)).unwrap().id.clone();
     let (inbox, trash, archive) = (folder("inbox"), folder("trash"), folder("archive"));
     let id = |subject: &str| -> i64 {
-        match core.handle(Command::ListMessages { folder: inbox.clone(), offset: 0, limit: 100, conversations: false }).unwrap() {
+        match core.handle(Command::ListMessages { folder: inbox.clone(), offset: 0, limit: 100, conversations: false, category: None }).unwrap() {
             Response::Messages { rows, .. } => rows.into_iter().find(|r| r.subject == subject).unwrap().id,
             other => panic!("{other:?}"),
         }
@@ -263,7 +263,7 @@ fn what_the_user_does_in_the_app_reaches_the_server() {
     assert_eq!(subjects(&core, &trash), ["m2"]);
     assert_eq!(subjects(&core, &archive), ["m3"]);
     let Response::Messages { rows, .. } =
-        core.handle(Command::ListMessages { folder: inbox.clone(), offset: 0, limit: 10, conversations: false }).unwrap()
+        core.handle(Command::ListMessages { folder: inbox.clone(), offset: 0, limit: 10, conversations: false, category: None }).unwrap()
     else {
         panic!()
     };
@@ -394,7 +394,7 @@ mod sending {
         assert!(folder_named(&core, "Outbox").is_none(), "the outbox empties and disappears");
 
         // 2. A reply: threaded, and the original is marked answered.
-        let question = match core.handle(Command::ListMessages { folder: inbox.clone(), offset: 0, limit: 10, conversations: false }).unwrap() {
+        let question = match core.handle(Command::ListMessages { folder: inbox.clone(), offset: 0, limit: 10, conversations: false, category: None }).unwrap() {
             Response::Messages { rows, .. } => rows[0].id,
             other => panic!("{other:?}"),
         };
@@ -564,7 +564,7 @@ const KNOWN_RESULTS: &[(&str, &str, &str, &str)] = &[
 ];
 
 fn checks(core: &Core, folder: &str) -> std::collections::BTreeMap<String, String> {
-    match core.handle(Command::ListMessages { folder: folder.into(), offset: 0, limit: 100, conversations: false }).unwrap() {
+    match core.handle(Command::ListMessages { folder: folder.into(), offset: 0, limit: 100, conversations: false, category: None }).unwrap() {
         Response::Messages { rows, .. } => rows.into_iter().map(|r| (r.subject, r.check)).collect(),
         other => panic!("{other:?}"),
     }
@@ -601,7 +601,7 @@ fn the_known_result_set_shows_the_right_state_every_time() {
     // Opening a message gives the same state as its row, every time, with
     // each check spelled out.
     let Response::Messages { rows, .. } =
-        core.handle(Command::ListMessages { folder: inbox.clone(), offset: 0, limit: 100, conversations: false }).unwrap()
+        core.handle(Command::ListMessages { folder: inbox.clone(), offset: 0, limit: 100, conversations: false, category: None }).unwrap()
     else {
         panic!()
     };
@@ -689,7 +689,7 @@ fn a_new_sender_is_compared_with_what_came_before() {
     .unwrap();
     let inbox = folders(&core).iter().find(|f| f.role.as_deref() == Some("inbox")).unwrap().id.clone();
     let Response::Messages { rows, .. } =
-        core.handle(Command::ListMessages { folder: inbox.clone(), offset: 0, limit: 100, conversations: false }).unwrap()
+        core.handle(Command::ListMessages { folder: inbox.clone(), offset: 0, limit: 100, conversations: false, category: None }).unwrap()
     else {
         panic!()
     };
@@ -746,7 +746,7 @@ fn a_failed_message_is_held_at_arms_length_until_trusted() {
     let inbox = folders(&core).iter().find(|f| f.role.as_deref() == Some("inbox")).unwrap().id.clone();
     let id_of = |subject: &str| {
         let Response::Messages { rows, .. } =
-            core.handle(Command::ListMessages { folder: inbox.clone(), offset: 0, limit: 100, conversations: false }).unwrap()
+            core.handle(Command::ListMessages { folder: inbox.clone(), offset: 0, limit: 100, conversations: false, category: None }).unwrap()
         else {
             panic!()
         };
@@ -861,7 +861,7 @@ fn mail_arriving_while_the_connection_is_busy_is_not_missed() {
     wait_for_state(&events, SyncState::UpToDate);
     let inbox = folders(&core).iter().find(|f| f.role.as_deref() == Some("inbox")).unwrap().id.clone();
     let Response::Messages { rows, .. } =
-        core.handle(Command::ListMessages { folder: inbox.clone(), offset: 0, limit: 100, conversations: false }).unwrap()
+        core.handle(Command::ListMessages { folder: inbox.clone(), offset: 0, limit: 100, conversations: false, category: None }).unwrap()
     else {
         panic!()
     };
@@ -925,7 +925,7 @@ fn new_mail_is_announced_and_an_account_can_be_changed_and_removed() {
 
     // A message saved as a mail file is the message, byte for byte.
     let Response::Messages { rows, .. } =
-        core.handle(Command::ListMessages { folder: inbox.clone(), offset: 0, limit: 10, conversations: false }).unwrap()
+        core.handle(Command::ListMessages { folder: inbox.clone(), offset: 0, limit: 10, conversations: false, category: None }).unwrap()
     else {
         panic!()
     };

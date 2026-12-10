@@ -50,6 +50,8 @@ export function MessageList(props: {
   folder: FolderId;
   /** One row per conversation, each of which can be opened into its tree. */
   conversations?: boolean;
+  /** Show only this category of the folder (Gmail's inbox tabs). */
+  category?: string;
   /** The most lines of text a row shows (0 to 3). */
   previewLines?: number;
   /** Show who each message was sent to, not who sent it (Sent, Drafts). */
@@ -120,7 +122,7 @@ export function MessageList(props: {
     const gen = generation;
     const from = epoch;
     core
-      .send({ type: "listMessages", folder: props.folder, offset: page * PAGE, limit: PAGE, conversations: props.conversations })
+      .send({ type: "listMessages", folder: props.folder, offset: page * PAGE, limit: PAGE, conversations: props.conversations, category: props.category ?? null })
       .then((r) => {
         if (gen !== generation || from !== epoch) return;
         pending.delete(page);
@@ -271,9 +273,9 @@ export function MessageList(props: {
       const locate = (id: number | undefined) =>
         id === undefined
           ? Promise.resolve(null)
-          : core.send({ type: "locateMessage", folder, id, conversations: props.conversations }).then((r) => r.index);
+          : core.send({ type: "locateMessage", folder, id, conversations: props.conversations, category: props.category ?? null }).then((r) => r.index);
       const [fresh, anchorIndex, selectedIndex] = await Promise.all([
-        core.send({ type: "folderLayout", folder, conversations: props.conversations }),
+        core.send({ type: "folderLayout", folder, conversations: props.conversations, category: props.category ?? null }),
         locate(anchor?.id),
         locate(selectedId),
       ]);
@@ -320,7 +322,7 @@ export function MessageList(props: {
         for (let p = Math.floor(first / PAGE); p <= Math.floor(last / PAGE); p++) {
           fetches.push(
             core
-              .send({ type: "listMessages", folder, offset: p * PAGE, limit: PAGE, conversations: props.conversations })
+              .send({ type: "listMessages", folder, offset: p * PAGE, limit: PAGE, conversations: props.conversations, category: props.category ?? null })
               .then((r) => rows.set(p, r.rows)),
           );
         }
@@ -485,7 +487,7 @@ export function MessageList(props: {
     await Promise.all(
       [...missing].map((p) =>
         core
-          .send({ type: "listMessages", folder: props.folder, offset: p * PAGE, limit: PAGE, conversations: props.conversations })
+          .send({ type: "listMessages", folder: props.folder, offset: p * PAGE, limit: PAGE, conversations: props.conversations, category: props.category ?? null })
           .then((r) => fetched.set(p, r.rows)),
       ),
     );
@@ -525,7 +527,7 @@ export function MessageList(props: {
   // Load a folder.
   createEffect(
     on(
-      () => [props.folder, props.conversations] as const,
+      () => [props.folder, props.conversations, props.category] as const,
       ([folder]) => {
         const gen = ++generation;
         setOpened(new Map());
@@ -550,7 +552,7 @@ export function MessageList(props: {
         setError("");
         setStatus("loading");
         core
-          .send({ type: "folderLayout", folder, conversations: props.conversations })
+          .send({ type: "folderLayout", folder, conversations: props.conversations, category: props.category ?? null })
           .then((r) => {
             if (gen !== generation) return;
             previewLens = r.previewLens;

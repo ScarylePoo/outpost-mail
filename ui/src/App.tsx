@@ -116,6 +116,44 @@ export function App() {
   let listTimer: ReturnType<typeof setTimeout> | undefined;
 
   const folder = createMemo(() => folders().find((f) => f.id === folderId()));
+
+  // ---- categories (Gmail's inbox tabs) ------------------------------------
+
+  const TAB_LABELS: Record<string, string> = {
+    primary: "Primary",
+    promotions: "Promotions",
+    social: "Social",
+    updates: "Updates",
+    forums: "Forums",
+  };
+  /** The tab chosen in each folder, for as long as the window is open. */
+  const [chosenTabs, setChosenTabs] = createSignal<Record<string, string>>({});
+  /** The open folder's tabs: its categories that hold mail, then everything. */
+  const tabs = createMemo(() => {
+    const f = folder();
+    const all = f?.categories ?? [];
+    if (!f || all.length === 0) return [];
+    return [
+      ...all.filter((c) => c.name === "primary" || c.total > 0).map((c) => ({ ...c, label: TAB_LABELS[c.name] ?? c.name })),
+      { name: "all", label: "All", total: f.total, unread: f.unread },
+    ];
+  });
+  /** As Gmail does, a sorted inbox opens on "Primary". */
+  const shownTab = createMemo(() => (tabs().length === 0 ? undefined : (chosenTabs()[folderId() ?? ""] ?? "primary")));
+  /**
+   * What the list is asked for: nothing for a folder without tabs, or for
+   * "All". Remembered, so that the list is not loaded afresh every time the
+   * folders' counts are read again.
+   */
+  const category = createMemo(() => (shownTab() === "all" ? undefined : shownTab()));
+  /** How many messages the list holds: the open tab's, or the folder's. */
+  const inList = () => tabs().find((t) => t.name === shownTab())?.total ?? folder()?.total ?? 0;
+  function showTab(name: string) {
+    const id = folderId();
+    if (!id || name === shownTab()) return;
+    setMessage(undefined);
+    setChosenTabs((t) => ({ ...t, [id]: name }));
+  }
   const account = createMemo(() => {
     const id = folderId();
     return id ? accounts().find((a) => a.id === accountOf(id)) : undefined;
@@ -955,8 +993,8 @@ export function App() {
                   {conversations() ? "Conversations" : "Messages"}
                 </button>
                 <span>
-                  <Show when={count() > 1 && !searching()} fallback={<>{f.total.toLocaleString()} messages</>}>
-                    {count().toLocaleString()} of {f.total.toLocaleString()} selected
+                  <Show when={count() > 1 && !searching()} fallback={<>{inList().toLocaleString()} messages</>}>
+                    {count().toLocaleString()} of {inList().toLocaleString()} selected
                   </Show>
                   <Show when={deletable()}>
                     <button class="inline delete-folder" onClick={deleteFolder}>
@@ -996,11 +1034,32 @@ export function App() {
               <Show when={searching()}>
                 <SearchResults scope={everywhere() ? accountOf(id()) : id()} text={query()} onSelect={setMessage} />
               </Show>
+              <Show when={!searching() && tabs().length > 0}>
+                <div class="categories" role="tablist" aria-label="Categories">
+                  <For each={tabs()}>
+                    {(tab) => (
+                      <button
+                        role="tab"
+                        aria-selected={tab.name === shownTab()}
+                        classList={{ on: tab.name === shownTab() }}
+                        title={`${tab.total.toLocaleString()} messages, ${tab.unread.toLocaleString()} unread`}
+                        onClick={() => showTab(tab.name)}
+                      >
+                        {tab.label}
+                        <Show when={tab.unread > 0}>
+                          <span class="category-unread">{tab.unread.toLocaleString()}</span>
+                        </Show>
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </Show>
               {/* Kept alive while searching, so it is where it was afterwards. */}
               <div class="list-holder" classList={{ hidden: searching() }}>
                 <MessageList
                   folder={id()}
                   conversations={conversations()}
+                  category={category()}
                   previewLines={general().previewLines}
                   showRecipients={["sent", "drafts", "outbox"].includes(folder()?.role ?? "")}
                   onSelect={(row) => !searching() && setMessage(row)}

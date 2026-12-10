@@ -1020,6 +1020,52 @@ button.inline:hover {
   font-weight: 600;
 }
 
+/* A sorted inbox's categories, as tabs over the list */
+
+.categories {
+  flex: none;
+  display: flex;
+  /* A narrow list gets a second row of tabs, not a hidden one. */
+  flex-wrap: wrap;
+  padding: 0 4px;
+  border-bottom: 1px solid var(--border);
+  user-select: none;
+}
+
+.categories button {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px 5px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.categories button:hover {
+  color: var(--text);
+}
+
+.categories button.on {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.category-unread {
+  padding: 0 6px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--accent) 16%, var(--pane));
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
 /* Folder management */
 
 .new-folder {

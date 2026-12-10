@@ -19,6 +19,7 @@ fn commands_decode_from_the_documented_json() {
             Command::FolderLayout {
                 folder: "demo/inbox".into(),
                 conversations: false,
+                category: None,
             },
         ),
         (
@@ -28,6 +29,7 @@ fn commands_decode_from_the_documented_json() {
                 offset: 5,
                 limit: 2,
                 conversations: false,
+                category: None,
             },
         ),
         (
@@ -51,6 +53,7 @@ fn commands_decode_from_the_documented_json() {
                 folder: "demo/inbox".into(),
                 id: 7,
                 conversations: false,
+                category: None,
             },
         ),
         (json!({"type": "listAccounts"}), Command::ListAccounts),
@@ -76,6 +79,16 @@ fn commands_decode_from_the_documented_json() {
             },
         ),
         (json!({"type": "syncNow", "account": "acct/a"}), Command::SyncNow { account: "acct/a".into() }),
+        (
+            json!({"type": "listMessages", "folder": "acct/a/1", "offset": 0, "limit": 50, "conversations": true, "category": "promotions"}),
+            Command::ListMessages {
+                folder: "acct/a/1".into(),
+                offset: 0,
+                limit: 50,
+                conversations: true,
+                category: Some("promotions".into()),
+            },
+        ),
     ];
     for (wire, expected) in cases {
         assert_eq!(serde_json::from_value::<Command>(wire.clone()).unwrap(), expected);
@@ -162,6 +175,7 @@ fn pages_are_clamped_to_the_folder_and_to_max_page() {
             offset,
             limit,
             conversations: false,
+            category: None,
         })
         .unwrap()
     {
@@ -197,6 +211,7 @@ fn layout_agrees_with_the_rows() {
         .handle(Command::FolderLayout {
             folder: "demo/small".into(),
             conversations: false,
+            category: None,
         })
         .unwrap()
     else {
@@ -208,6 +223,7 @@ fn layout_agrees_with_the_rows() {
             offset: 0,
             limit: 1000,
             conversations: false,
+            category: None,
         })
         .unwrap()
     else {
@@ -230,6 +246,7 @@ fn errors_are_reported_not_panicked() {
             offset: 0,
             limit: 1,
             conversations: false,
+            category: None,
         })
         .unwrap_err();
     assert_eq!(err.code, ErrorCode::UnknownFolder);
@@ -287,14 +304,14 @@ mod stored_mail {
         let inbox = folders[1].id.clone();
 
         let Response::FolderLayout { total, preview_lens, .. } =
-            core.handle(Command::FolderLayout { folder: inbox.clone(), conversations: false }).unwrap()
+            core.handle(Command::FolderLayout { folder: inbox.clone(), conversations: false, category: None }).unwrap()
         else {
             panic!("wrong response")
         };
         assert_eq!((total, preview_lens.len()), (30, 30));
 
         let Response::Messages { offset, total, rows, .. } = core
-            .handle(Command::ListMessages { folder: inbox.clone(), offset: 25, limit: 50, conversations: false })
+            .handle(Command::ListMessages { folder: inbox.clone(), offset: 25, limit: 50, conversations: false, category: None })
             .unwrap()
         else {
             panic!("wrong response")
@@ -327,7 +344,7 @@ mod stored_mail {
             "mail that is only browsed has no server to sync with"
         );
         let Response::Located { index } =
-            core.handle(Command::LocateMessage { folder: inbox.clone(), id: rows[4].id, conversations: false }).unwrap()
+            core.handle(Command::LocateMessage { folder: inbox.clone(), id: rows[4].id, conversations: false, category: None }).unwrap()
         else {
             panic!("wrong response")
         };
@@ -337,7 +354,7 @@ mod stored_mail {
         assert_eq!((accounts[0].name.as_str(), accounts[0].status.state), ("home", SyncState::NotSyncing));
 
         for bad in ["acct/home/999", "acct/nobody", "acct/home/x"] {
-            let err = core.handle(Command::FolderLayout { folder: bad.into(), conversations: false }).unwrap_err();
+            let err = core.handle(Command::FolderLayout { folder: bad.into(), conversations: false, category: None }).unwrap_err();
             assert_eq!(err.code, ErrorCode::UnknownFolder, "{bad}");
         }
         // Reading: text and (made safe) HTML, and what is not there.
@@ -450,7 +467,7 @@ mod conversations {
         let Response::Folders { folders } = core.handle(Command::ListFolders).unwrap() else { panic!() };
         let inbox = folders.iter().find(|f| f.role.as_deref() == Some("inbox")).unwrap().id.clone();
         let Response::Messages { rows, .. } =
-            core.handle(Command::ListMessages { folder: inbox.clone(), offset: 0, limit: 10, conversations: false }).unwrap()
+            core.handle(Command::ListMessages { folder: inbox.clone(), offset: 0, limit: 10, conversations: false, category: None }).unwrap()
         else {
             panic!()
         };
@@ -461,7 +478,7 @@ mod conversations {
         // by its newest message there, with the user's own reply counted.
         let inbox_id = folders.iter().find(|f| f.role.as_deref() == Some("inbox")).unwrap().id.clone();
         let Response::Messages { rows: conversations, total, .. } = core
-            .handle(Command::ListMessages { folder: inbox_id.clone(), offset: 0, limit: 10, conversations: true })
+            .handle(Command::ListMessages { folder: inbox_id.clone(), offset: 0, limit: 10, conversations: true, category: None })
             .unwrap()
         else {
             panic!()
@@ -471,13 +488,13 @@ mod conversations {
         assert_eq!((conversations[0].thread_count, conversations[0].thread_unread), (3, 1));
         assert_eq!(conversations[0].senders, "Dana, Ben");
         let Response::FolderLayout { total, .. } =
-            core.handle(Command::FolderLayout { folder: inbox_id.clone(), conversations: true }).unwrap()
+            core.handle(Command::FolderLayout { folder: inbox_id.clone(), conversations: true, category: None }).unwrap()
         else {
             panic!()
         };
         assert_eq!(total, 1);
         let Response::Located { index } = core
-            .handle(Command::LocateMessage { folder: inbox_id, id: rows[1].id, conversations: true })
+            .handle(Command::LocateMessage { folder: inbox_id, id: rows[1].id, conversations: true, category: None })
             .unwrap()
         else {
             panic!()

@@ -272,7 +272,57 @@ pub(super) fn searchable_subject(conn: &Connection, message_id: &str, subject: &
     })
 }
 
+/// Which of the server's categories a message is in (Gmail sorts an inbox
+/// into "promotions", "social" and so on). Only what the server said last:
+/// it is asked again at every sync, so nothing is lost if this is.
+const CATEGORY: &str = "CREATE TABLE IF NOT EXISTS category (
+    message INTEGER PRIMARY KEY,
+    folder  INTEGER NOT NULL,
+    name    TEXT NOT NULL
+);";
+
+/// The name of the category for mail the server put in none.
+pub const PRIMARY: &str = "primary";
+
+/// What a list shows: a folder, or one category of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct View<'a> {
+    pub folder: i64,
+    pub category: Option<&'a str>,
+}
+
+impl From<i64> for View<'_> {
+    fn from(folder: i64) -> Self {
+        View { folder, category: None }
+    }
+}
+
+impl<'a> From<(i64, Option<&'a str>)> for View<'a> {
+    fn from((folder, category): (i64, Option<&'a str>)) -> Self {
+        View { folder, category }
+    }
+}
+
+/// SQL: the message at `alias` is in the category bound to `?param`, or no
+/// category was asked for.
+fn in_category(alias: &str, param: u8) -> String {
+    format!(
+        "(?{param} IS NULL OR COALESCE((SELECT c.name FROM category c
+            WHERE c.message = {alias}.id AND c.folder = {alias}.folder_id), '{PRIMARY}') = ?{param})"
+    )
+}
+
+/// How much of one folder is in one category.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CategoryCount {
+    pub folder: i64,
+    pub name: String,
+    pub total: u32,
+    pub unread: u32,
+}
+
 fn load_renamed(conn: &Connection, index: &Path) -> Result<()> {
+    conn.execute_batch(CATEGORY)?;
     conn.execute_batch(RENAMED)?;
     let Ok(bytes) = std::fs::read(index.with_file_name(RENAMED_FILE)) else { return Ok(()) };
     // A file that cannot be read as what it should be changes nothing.
@@ -472,14 +522,71 @@ impl Index {
         })
     }
 
-    /// How many messages a folder holds. 0 for a folder that does not exist.
-    pub fn folder_total(&self, folder_id: i64) -> Result<u32> {
+    /// How many messages a folder (or one category of it) holds. 0 for a
+    /// folder that does not exist.
+    pub fn folder_total<'a>(&self, view: impl Into<View<'a>>) -> Result<u32> {
+        let view = view.into();
+        if view.category.is_some() {
+            return self.read(|conn| {
+                conn.prepare_cached(&format!(
+                    "SELECT count(*) FROM message m WHERE m.folder_id = ?1 AND {}",
+                    in_category("m", 2)
+                ))?
+                .query_row(params![view.folder, view.category], |r| r.get(0))
+            });
+        }
         self.read(|conn| {
             conn.prepare_cached("SELECT total FROM folder WHERE id = ?1")?
-                .query_row([folder_id], |r| r.get(0))
+                .query_row([view.folder], |r| r.get(0))
                 .optional()
         })
         .map(Option::unwrap_or_default)
+    }
+
+    /// Replaces what is known about a folder's categories: for each
+    /// category, the UIDs of the messages the server says are in it.
+    /// Returns whether anything changed.
+    pub fn set_categories(&self, folder_id: i64, categories: &[(&str, Vec<u32>)]) -> Result<bool> {
+        let mut conn = self.writer();
+        let tx = conn.transaction()?;
+        let by_uid: std::collections::HashMap<u32, i64> = tx
+            .prepare_cached("SELECT uid, id FROM message WHERE folder_id = ?1 AND uid IS NOT NULL")?
+            .query_map([folder_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut now: std::collections::BTreeMap<i64, &str> = Default::default();
+        for (name, uids) in categories {
+            now.extend(uids.iter().filter_map(|uid| by_uid.get(uid)).map(|id| (*id, *name)));
+        }
+        let before: std::collections::BTreeMap<i64, String> = tx
+            .prepare_cached("SELECT message, name FROM category WHERE folder = ?1")?
+            .query_map([folder_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        if before.len() == now.len() && before.iter().all(|(id, name)| now.get(id) == Some(&name.as_str())) {
+            return Ok(false);
+        }
+        tx.execute("DELETE FROM category WHERE folder = ?1", [folder_id])?;
+        {
+            let mut add = tx.prepare_cached("INSERT OR REPLACE INTO category (message, folder, name) VALUES (?1, ?2, ?3)")?;
+            for (id, name) in &now {
+                add.execute(params![id, folder_id, name])?;
+            }
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// How many messages, and how many unread, each folder has in each
+    /// category the server named. Mail in none of them is not counted.
+    pub fn category_counts(&self) -> Result<Vec<CategoryCount>> {
+        self.read(|conn| {
+            conn.prepare_cached(
+                "SELECT c.folder, c.name, count(*), sum((m.flags & 1) = 0)
+                 FROM category c JOIN message m ON m.id = c.message AND m.folder_id = c.folder
+                 GROUP BY c.folder, c.name",
+            )?
+            .query_map([], |r| Ok(CategoryCount { folder: r.get(0)?, name: r.get(1)?, total: r.get(2)?, unread: r.get(3)? }))?
+            .collect()
+        })
     }
 
     /// Recounts every folder's totals from its messages.
@@ -574,26 +681,31 @@ impl Index {
     // ---- reading ----------------------------------------------------------
 
     /// One page of a folder's list, newest first.
-    pub fn page(&self, folder_id: i64, offset: u32, limit: u32) -> Result<Vec<ListRow>> {
+    pub fn page<'a>(&self, view: impl Into<View<'a>>, offset: u32, limit: u32) -> Result<Vec<ListRow>> {
+        let view = view.into();
         self.read(|conn| {
             conn.prepare_cached(&format!(
-                "SELECT {LIST_COLUMNS} FROM message m WHERE m.folder_id = ?1
-                 ORDER BY m.sort_key DESC LIMIT ?2 OFFSET ?3"
+                "SELECT {LIST_COLUMNS} FROM message m WHERE m.folder_id = ?1 AND {}
+                 ORDER BY m.sort_key DESC LIMIT ?2 OFFSET ?3",
+                in_category("m", 4)
             ))?
-            .query_map(params![folder_id, limit, offset], list_row)?
+            .query_map(params![view.folder, limit, offset, view.category], list_row)?
             .collect()
         })
     }
 
     /// Where a message is in its folder's list (0 is the top), or `None` if
     /// it is not in that folder.
-    pub fn position(&self, folder_id: i64, id: i64) -> Result<Option<u32>> {
+    pub fn position<'a>(&self, view: impl Into<View<'a>>, id: i64) -> Result<Option<u32>> {
+        let view = view.into();
         self.read(|conn| {
-            conn.prepare_cached(
-                "SELECT (SELECT count(*) FROM message WHERE folder_id = ?1 AND sort_key > m.sort_key)
-                 FROM message m WHERE m.id = ?2 AND m.folder_id = ?1",
-            )?
-            .query_row(params![folder_id, id], |r| r.get(0))
+            conn.prepare_cached(&format!(
+                "SELECT (SELECT count(*) FROM message o WHERE o.folder_id = ?1 AND o.sort_key > m.sort_key AND {})
+                 FROM message m WHERE m.id = ?2 AND m.folder_id = ?1 AND {}",
+                in_category("o", 3),
+                in_category("m", 3)
+            ))?
+            .query_row(params![view.folder, id, view.category], |r| r.get(0))
             .optional()
         })
     }
@@ -602,36 +714,47 @@ impl Index {
 
     /// The preview length of the message standing for each conversation in
     /// a folder, in list order.
-    pub fn conversation_lens(&self, folder_id: i64) -> Result<Vec<u16>> {
+    pub fn conversation_lens<'a>(&self, view: impl Into<View<'a>>) -> Result<Vec<u16>> {
+        let view = view.into();
         self.read(|conn| {
-            conn.prepare_cached(
-                "SELECT preview_len FROM message WHERE folder_id = ?1 AND is_head = 1 ORDER BY sort_key DESC",
-            )?
-            .query_map([folder_id], |r| r.get(0))?
+            conn.prepare_cached(&format!(
+                "SELECT m.preview_len FROM message m WHERE m.folder_id = ?1 AND m.is_head = 1 AND {}
+                 ORDER BY m.sort_key DESC",
+                in_category("m", 2)
+            ))?
+            .query_map(params![view.folder, view.category], |r| r.get(0))?
             .collect()
         })
     }
 
     /// How many conversations a folder holds.
-    pub fn conversation_total(&self, folder_id: i64) -> Result<u32> {
+    pub fn conversation_total<'a>(&self, view: impl Into<View<'a>>) -> Result<u32> {
+        let view = view.into();
         self.read(|conn| {
-            conn.prepare_cached("SELECT count(*) FROM message WHERE folder_id = ?1 AND is_head = 1")?
-                .query_row([folder_id], |r| r.get(0))
+            conn.prepare_cached(&format!(
+                "SELECT count(*) FROM message m WHERE m.folder_id = ?1 AND m.is_head = 1 AND {}",
+                in_category("m", 2)
+            ))?
+            .query_row(params![view.folder, view.category], |r| r.get(0))
         })
     }
 
     /// One page of a folder's conversations, newest first: for each, its
     /// newest message in the folder, with what the list shows about the
     /// conversation as a whole.
-    pub fn conversation_page(&self, folder_id: i64, offset: u32, limit: u32) -> Result<Vec<ConversationRow>> {
+    ///
+    /// With a category, a conversation is in it if that newest message is.
+    pub fn conversation_page<'a>(&self, view: impl Into<View<'a>>, offset: u32, limit: u32) -> Result<Vec<ConversationRow>> {
+        let view = view.into();
         self.read(|conn| {
             let heads: Vec<(ListRow, Option<i64>)> = conn
                 .prepare_cached(&format!(
                     "SELECT {LIST_COLUMNS}, m.thread_id FROM message m
-                     WHERE m.folder_id = ?1 AND m.is_head = 1
-                     ORDER BY m.sort_key DESC LIMIT ?2 OFFSET ?3"
+                     WHERE m.folder_id = ?1 AND m.is_head = 1 AND {}
+                     ORDER BY m.sort_key DESC LIMIT ?2 OFFSET ?3",
+                    in_category("m", 4)
                 ))?
-                .query_map(params![folder_id, limit, offset], |r| Ok((list_row(r)?, r.get(12)?)))?
+                .query_map(params![view.folder, limit, offset, view.category], |r| Ok((list_row(r)?, r.get(12)?)))?
                 .collect::<rusqlite::Result<_>>()?;
             let mut counts = conn.prepare_cached(
                 // A copy of a message kept in another folder counts once.
@@ -670,15 +793,19 @@ impl Index {
 
     /// Where the conversation a message belongs to is in its folder's
     /// conversation list (0 is the top).
-    pub fn conversation_position(&self, folder_id: i64, id: i64) -> Result<Option<u32>> {
+    pub fn conversation_position<'a>(&self, view: impl Into<View<'a>>, id: i64) -> Result<Option<u32>> {
+        let view = view.into();
         self.read(|conn| {
-            conn.prepare_cached(
-                "SELECT (SELECT count(*) FROM message WHERE folder_id = ?1 AND is_head = 1 AND sort_key > h.sort_key)
+            conn.prepare_cached(&format!(
+                "SELECT (SELECT count(*) FROM message o
+                         WHERE o.folder_id = ?1 AND o.is_head = 1 AND o.sort_key > h.sort_key AND {})
                  FROM message m JOIN message h
-                   ON h.folder_id = ?1 AND h.thread_id IS m.thread_id AND h.is_head = 1
+                   ON h.folder_id = ?1 AND h.thread_id IS m.thread_id AND h.is_head = 1 AND {}
                  WHERE m.id = ?2 LIMIT 1",
-            )?
-            .query_row(params![folder_id, id], |r| r.get(0))
+                in_category("o", 3),
+                in_category("h", 3)
+            ))?
+            .query_row(params![view.folder, id, view.category], |r| r.get(0))
             .optional()
         })
     }
@@ -891,12 +1018,14 @@ impl Index {
     }
 
     /// The preview length of every message in a folder, in list order.
-    pub fn preview_lens(&self, folder_id: i64) -> Result<Vec<u16>> {
+    pub fn preview_lens<'a>(&self, view: impl Into<View<'a>>) -> Result<Vec<u16>> {
+        let view = view.into();
         self.read(|conn| {
-            conn.prepare_cached(
-                "SELECT preview_len FROM message WHERE folder_id = ?1 ORDER BY sort_key DESC",
-            )?
-            .query_map([folder_id], |r| r.get(0))?
+            conn.prepare_cached(&format!(
+                "SELECT m.preview_len FROM message m WHERE m.folder_id = ?1 AND {} ORDER BY m.sort_key DESC",
+                in_category("m", 2)
+            ))?
+            .query_map(params![view.folder, view.category], |r| r.get(0))?
             .collect()
         })
     }

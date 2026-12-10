@@ -373,6 +373,24 @@ impl Connection {
         self.finish(&tag, name, &mut on_untagged).await
     }
 
+    /// Runs a command the IMAP library has no words for (a server's own
+    /// extension), given as the text after the tag. One line only.
+    pub async fn run_raw(
+        &mut self,
+        name: &'static str,
+        line: &str,
+        mut on_untagged: impl FnMut(Untagged) + Send,
+    ) -> Result<StatusBody<'static>> {
+        if line.contains(['\r', '\n']) {
+            return Err(ImapError::Protocol(format!("{name}: a command must be one line")));
+        }
+        self.next_tag += 1;
+        let tag = format!("A{}", self.next_tag);
+        self.stream.write_all(format!("{tag} {line}\r\n").as_bytes()).await?;
+        self.stream.flush().await?;
+        self.finish(&tag, name, &mut on_untagged).await
+    }
+
     async fn finish(
         &mut self,
         tag: &str,

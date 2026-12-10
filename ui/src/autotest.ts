@@ -31,7 +31,7 @@ async function probe(details: string): Promise<string> {
   const lines: string[] = ["Outpost app self-test"];
   try {
     await sleep(800);
-    const { dav, ...mail } = JSON.parse(details);
+    const { dav, gmailPort, ...mail } = JSON.parse(details);
     await core.send({ type: "addAccount", ...mail });
     // Long enough for sign-in, a first sync, and the window to catch up.
     const deadline = Date.now() + 20_000;
@@ -343,12 +343,35 @@ async function probe(details: string): Promise<string> {
     await core.send({
       type: "addAccount",
       ...mail,
+      // Through a front that makes the test server look like Gmail.
+      port: gmailPort ?? mail.port,
       username: "second",
       sending: { ...mail.sending, name: "Second Account", address: "second@example.com" },
     });
     const added = Date.now() + 20_000;
     while (Date.now() < added && !events.slice(seen).some((e) => e === "status:upToDate" || e.startsWith("accountSetupFailed"))) await sleep(100);
     await sleep(1500);
+
+    // To this account the server is Gmail, and two of its three messages
+    // are sorted into categories: its inbox has tabs, and opens on "Primary".
+    {
+      const inboxes = () => [...document.querySelectorAll(".folders .folder-name")].filter((n) => n.textContent === "Inbox") as HTMLElement[];
+      const tab = (label: string) => [...document.querySelectorAll(".categories button")].find((b) => b.textContent?.startsWith(label)) as HTMLElement | undefined;
+      const shown = () => text(".list-holder .row:not(.idle) .row-subject").join(" | ") || "NOTHING";
+      lines.push(`tabs on an ordinary inbox: ${text(".categories button").join(" | ") || "none"}`);
+      inboxes()[1]?.click();
+      await sleep(1500);
+      lines.push(`tabs on a Gmail inbox: ${text(".categories button").join(" | ") || "NO TABS"}; on: ${text(".categories button.on").join("")}; list header: ${text(".list-header span").at(-1) ?? ""}`);
+      lines.push(`under Primary: ${shown()}`);
+      for (const label of ["Promotions", "Updates", "All"]) {
+        tab(label)?.click();
+        await sleep(900);
+        lines.push(`under ${label}: ${shown()}`);
+      }
+      inboxes()[0]?.click();
+      await sleep(1200);
+    }
+
     press("New");
     await sleep(700);
     const fromPick = document.querySelector(".composer-from-pick select") as HTMLSelectElement | null;

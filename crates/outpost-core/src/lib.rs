@@ -755,16 +755,27 @@ impl Core {
                 permanently,
             } => {
                 let account = self.syncing_account(&folder)?;
+                let mut from: Vec<api::DeletedFrom> = Vec::new();
                 let touched = if permanently {
                     account.store.expunge_messages(&ids).map_err(internal)?
                 } else {
                     let trash = self.folder_with_role(&account, "trash")?.ok_or_else(|| {
                         CoreError::new(ErrorCode::NotPossible, "this account has no trash folder")
                     })?;
+                    for (id, was_in) in account.store.folders_of(&ids).map_err(internal)? {
+                        if was_in == trash {
+                            continue;
+                        }
+                        let folder = format!("{}/{was_in}", account.id);
+                        match from.iter_mut().find(|f| f.folder == folder) {
+                            Some(f) => f.ids.push(id),
+                            None => from.push(api::DeletedFrom { folder, ids: vec![id] }),
+                        }
+                    }
                     account.store.move_messages(&ids, trash).map_err(internal)?
                 };
                 self.acted(&account, touched);
-                Ok(Response::Accepted)
+                Ok(Response::Deleted { from })
             }
             Command::CreateFolder { parent, name } => {
                 let (account, parent) = match self.target(&parent)? {

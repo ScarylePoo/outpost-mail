@@ -278,6 +278,11 @@ that fits was left alone, that a part hidden by the sender stayed hidden,
 and that a link in it still shows its destination when clicked where it
 appears on the screen.
 
+It also deletes a message, reports what the undo bar says, presses Undo and
+reports that the message is back in the list (the server's INBOX, printed
+at the end, shows it there too), then deletes another and reports that the
+bar is gone six seconds later.
+
 It also shift-clicks and Ctrl-clicks onto unread messages (the selection
 must grow and nothing may be marked read), changes a message's subject with
 F2 (the list, the reader and search must follow, and the server's copy must

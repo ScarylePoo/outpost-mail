@@ -408,7 +408,29 @@ export function App() {
     const permanently = folder()?.role === "trash" && !elsewhere;
     const what = c.ids.length > 1 ? `these ${c.ids.length.toLocaleString()} messages` : `"${c.row.subject || "(no subject)"}"`;
     if (permanently && !window.confirm(`Permanently delete ${what}? This cannot be undone.`)) return;
-    send({ type: "deleteMessages", folder: c.folder, ids: c.ids, permanently });
+    try {
+      const done = await core.send({ type: "deleteMessages", folder: c.folder, ids: c.ids, permanently });
+      // What went to the trash can be put back for a few seconds.
+      clearTimeout(deletedTimer);
+      setDeleted(done.from.length > 0 ? { what: c.ids.length > 1 ? `${c.ids.length.toLocaleString()} messages` : what, from: done.from } : undefined);
+      deletedTimer = setTimeout(() => setDeleted(undefined), UNDO_DELETE_MS);
+    } catch (e) {
+      setNotice(String((e as Error)?.message ?? e));
+    }
+  }
+
+  /** How long a deletion can be undone from the bar. */
+  const UNDO_DELETE_MS = 5000;
+  const [deleted, setDeleted] = createSignal<{ what: string; from: { folder: string; ids: number[] }[] }>();
+  let deletedTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Puts the messages just deleted back where they were. */
+  function undoDelete() {
+    const d = deleted();
+    if (!d) return;
+    clearTimeout(deletedTimer);
+    setDeleted(undefined);
+    for (const f of d.from) send({ type: "moveMessages", ids: f.ids, to: f.folder });
   }
 
   /** Opening a message marks it read, as in Outlook. */
@@ -1103,6 +1125,15 @@ export function App() {
       </Show>
 
       <Show when={asking()}>{(a) => <PasswordAsk why={a().why} error={a().error} answer={a().answer} />}</Show>
+
+      <Show when={deleted()}>
+        {(d) => (
+          <div class="undo-bar" role="status">
+            <span>Deleted {d().what}.</span>
+            <button onClick={undoDelete}>Undo</button>
+          </div>
+        )}
+      </Show>
 
       <Show when={undo()}>
         {(u) => (

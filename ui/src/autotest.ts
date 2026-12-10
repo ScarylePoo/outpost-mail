@@ -234,6 +234,21 @@ async function probe(details: string): Promise<string> {
     const p0 = await core.send({ type: "getProtection" });
     lines.push(`senders allowed pictures: ${p0.protection.allowImagesFrom.join(", ")}`);
 
+    // Deleting can be undone from the bar for a few seconds.
+    await open("Selftest message 4");
+    const has4 = () => text(".list-holder .row:not(.idle) .row-subject").some((s) => s.startsWith("Selftest message 4"));
+    press("Delete");
+    await sleep(900);
+    const bar = text(".undo-bar span").join(" ") || "NO UNDO BAR";
+    const goneFromList = !has4();
+    ([...document.querySelectorAll(".undo-bar button")].find((b) => b.textContent === "Undo") as HTMLElement | undefined)?.click();
+    await sleep(1500);
+    lines.push(`after Delete: ${bar} (in the list: ${goneFromList ? "no" : "STILL THERE"}); after Undo: ${has4() ? "back in the list" : "NOT BACK"}, bar ${document.querySelector(".undo-bar") ? "STILL SHOWN" : "gone"}`);
+    await open("Selftest message 5");
+    press("Delete");
+    await sleep(6000);
+    lines.push(`six seconds after another delete the bar is: ${document.querySelector(".undo-bar") ? "STILL SHOWN" : "gone"}`);
+
     // The settings window: every section on one page, narrowed by search.
     press("Settings");
     await sleep(500);

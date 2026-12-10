@@ -81,7 +81,8 @@ pub enum Command {
     MoveMessages { ids: Vec<i64>, to: FolderId },
     /// Moves messages to the account's archive folder.
     ArchiveMessages { folder: FolderId, ids: Vec<i64> },
-    /// Deletes messages. Normally that moves them to the trash folder.
+    /// Deletes messages. Normally that moves them to the trash folder, and
+    /// the answer says where they were.
     /// With `permanently`, they are removed for good: the interface asks
     /// the user before sending that.
     DeleteMessages {
@@ -438,8 +439,22 @@ pub enum Response {
     Accounts {
         accounts: Vec<AccountInfo>,
     },
+    /// Messages were deleted. `from` says where the ones that went to the
+    /// trash had been, so that moving them back there undoes it. Empty when
+    /// they were removed for good.
+    Deleted {
+        from: Vec<DeletedFrom>,
+    },
     /// The command was accepted; results arrive as events.
     Accepted,
+}
+
+/// Messages that were deleted from one folder.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletedFrom {
+    pub folder: FolderId,
+    pub ids: Vec<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

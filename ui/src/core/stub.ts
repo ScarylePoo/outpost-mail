@@ -383,6 +383,8 @@ function answer(command: Command): Response {
       return { type: "draftSaved", id: 1 };
     case "sendMessage":
       return { type: "sendQueued", id: 1 };
+    case "deleteMessages":
+      return { type: "deleted", from: command.permanently ? [] : [{ folder: command.folder, ids: command.ids }] };
     case "cancelSend":
       return { type: "sendCancelled", cancelled: true };
     case "setSending":
@@ -390,7 +392,6 @@ function answer(command: Command): Response {
     case "renameSubject":
     case "moveMessages":
     case "archiveMessages":
-    case "deleteMessages":
     case "providePassword":
     case "syncNow":
       return { type: "accepted" };

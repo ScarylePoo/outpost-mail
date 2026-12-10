@@ -452,6 +452,7 @@ export type Response =
   | { type: "folderCreated"; folder: FolderId }
   | { type: "located"; index: number | null }
   | { type: "accounts"; accounts: AccountInfo[] }
+  | { type: "deleted"; from: { folder: FolderId; ids: number[] }[] }
   | { type: "accepted" };
 
 export type CoreEvent =
@@ -484,6 +485,7 @@ type ResponseFor = {
   openThread: "thread";
   recheckSignature: "signatureRechecked";
   listDavAccounts: "davAccounts";
+  deleteMessages: "deleted";
   addDavAccount: "accepted";
   provideDavPassword: "accepted";
   removeDavAccount: "accepted";
@@ -515,7 +517,6 @@ type ResponseFor = {
   renameSubject: "accepted";
   moveMessages: "accepted";
   archiveMessages: "accepted";
-  deleteMessages: "accepted";
   createFolder: "folderCreated";
   deleteFolder: "accepted";
   saveAttachment: "attachmentSaved";

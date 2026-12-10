@@ -245,9 +245,18 @@ fn what_the_user_does_in_the_app_reaches_the_server() {
     let (m1, m2, m3, m4) = (id("m1"), id("m2"), id("m3"), id("m4"));
 
     core.handle(Command::ChangeFlags { folder: inbox.clone(), ids: vec![m1], seen: Some(true), flagged: Some(true) }).unwrap();
-    core.handle(Command::DeleteMessages { folder: inbox.clone(), ids: vec![m2], permanently: false }).unwrap();
+    // The answer says where a deleted message was, which is what undoing
+    // the deletion needs. Nothing is said for one removed for good.
+    let Response::Deleted { from } = core.handle(Command::DeleteMessages { folder: inbox.clone(), ids: vec![m2], permanently: false }).unwrap() else {
+        panic!()
+    };
+    assert_eq!(from.len(), 1);
+    assert_eq!((from[0].folder.clone(), from[0].ids.clone()), (inbox.clone(), vec![m2]));
     core.handle(Command::ArchiveMessages { folder: inbox.clone(), ids: vec![m3] }).unwrap();
-    core.handle(Command::DeleteMessages { folder: inbox.clone(), ids: vec![m4], permanently: true }).unwrap();
+    let Response::Deleted { from } = core.handle(Command::DeleteMessages { folder: inbox.clone(), ids: vec![m4], permanently: true }).unwrap() else {
+        panic!()
+    };
+    assert!(from.is_empty());
 
     // Here, at once.
     assert_eq!(subjects(&core, &inbox), ["m1"]);

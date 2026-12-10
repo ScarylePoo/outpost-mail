@@ -328,6 +328,12 @@ impl Store {
         Ok(touched)
     }
 
+    /// The folder each of these messages is in, for those that exist.
+    pub fn folders_of(&self, ids: &[i64]) -> Result<Vec<(i64, i64)>> {
+        let conn = self.index().writer();
+        Ok(rows(&conn, ids)?.into_iter().map(|row| (row.id, row.folder)).collect())
+    }
+
     /// Moves messages to another folder, here and (queued) on the server.
     /// Returns the folders whose contents changed.
     pub fn move_messages(&self, ids: &[i64], to: i64) -> Result<BTreeSet<i64>> {

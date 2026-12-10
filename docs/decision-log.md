@@ -125,6 +125,19 @@ asking. The shell only asks the question; the core writes the file
 (`ExportMessage` with `to`). The core test covers the writing. The dialog
 itself is not covered by any unattended test.
 
+### Decided (owner, 9 December 2026): deleting can be undone for 5 seconds
+
+After a delete, a bar at the bottom says what was deleted and offers Undo
+for five seconds. Deleting is not delayed: the message goes to the trash at
+once, as before, and the core's answer (`Deleted`) says which folder each
+message was in. Undo is an ordinary move back to those folders, so it works
+whether or not the server has already been told about the delete. Nothing
+is offered for a permanent delete from the trash, which still asks first.
+
+**Proposal, not asked for:** after the five seconds the message is simply
+in the trash, where it can still be moved back by hand. Archive and Move
+have no undo bar.
+
 ### Changing a message's subject (asked for by the owner, 19 November 2026)
 
 The owner asked for Outlook's ability to change the subject of a message
